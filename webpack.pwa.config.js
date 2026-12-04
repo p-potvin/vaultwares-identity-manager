@@ -72,7 +72,7 @@ const app = {
                 { from: 'public/pwa/manifest.webmanifest', to: 'manifest.webmanifest' },
                 // favicon.ico at the root, because browsers request /favicon.ico
                 // regardless of what the document links to.
-                { from: 'public/icons/favicon.ico', to: 'favicon.ico' },
+                { from: 'public/icons/favicon-drawn.ico', to: 'favicon.ico' },
                 {
                     from: 'public/icons',
                     to: 'icons',
@@ -80,12 +80,12 @@ const app = {
                     // holds the extension's icons, the 1024px masters and the
                     // build script, and none of that belongs on a phone.
                     filter: absolutePath => [
-                        'icon-180.png',
-                        'icon-192.png',
-                        'icon-512.png',
-                        'icon-maskable-512.png',
-                        'favicon-16.png',
-                        'favicon-32.png',
+                        'icon-drawn-180.png',
+                        'icon-drawn-192.png',
+                        'icon-drawn-512.png',
+                        'icon-drawn-maskable-512.png',
+                        'favicon-drawn-16.png',
+                        'favicon-drawn-32.png',
                     ].includes(path.basename(absolutePath)),
                 },
             ],
