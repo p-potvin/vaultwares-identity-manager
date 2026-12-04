@@ -74,9 +74,9 @@ module.exports = {
                     // build script, and none of that belongs in the extension.
                     // The manifest references exactly these three.
                     filter: absolutePath => [
-                        'icon16.png',
-                        'icon48.png',
-                        'icon128.png',
+                        'icon-drawn16.png',
+                        'icon-drawn48.png',
+                        'icon-drawn128.png',
                     ].includes(path.basename(absolutePath)),
                 },
             ],

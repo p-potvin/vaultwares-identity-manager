@@ -42,12 +42,12 @@ const SHELL = [
     './mobile.css',
     './manifest.webmanifest',
     './favicon.ico',
-    './icons/icon-180.png',
-    './icons/icon-192.png',
-    './icons/icon-512.png',
-    './icons/icon-maskable-512.png',
-    './icons/favicon-16.png',
-    './icons/favicon-32.png',
+    './icons/icon-drawn-180.png',
+    './icons/icon-drawn-192.png',
+    './icons/icon-drawn-512.png',
+    './icons/icon-drawn-maskable-512.png',
+    './icons/favicon-drawn-16.png',
+    './icons/favicon-drawn-32.png',
 ];
 
 self.addEventListener('install', event => {
