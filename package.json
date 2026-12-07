@@ -1,6 +1,6 @@
 {
   "name": "vaultwares-identity-manager",
-  "version": "2.2.0",
+  "version": "2.1.12",
   "description": "VaultWares Identity Manager — PQC zero-knowledge password, passkey & identity vault browser extension",
   "private": true,
   "scripts": {
