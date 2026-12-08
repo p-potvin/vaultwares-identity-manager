@@ -14,7 +14,7 @@
  * successful build increments again. That is fine — a failed build was never
  * distributed.
  */
-import { readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -45,6 +45,20 @@ const build = spawnSync('npx', ['webpack', '--mode', 'production'], {
     cwd: ROOT,
 });
 if (build.status !== 0) process.exit(build.status ?? 1);
+
+// --- 2b. verify manifest icons exist in dist -------------------------------
+const iconRefs = new Set([
+    ...Object.values(manifest.icons ?? {}),
+    ...Object.values(manifest.action?.default_icon ?? {}),
+]);
+for (const relPath of iconRefs) {
+    const fullPath = join(DIST, relPath);
+    if (!existsSync(fullPath)) {
+        console.error(`build: manifest references missing icon in dist/: ${relPath}`);
+        process.exit(1);
+    }
+}
+console.log(`build: verified ${iconRefs.size} manifest icon reference(s) in dist/`);
 
 // --- 3. release zip --------------------------------------------------------
 mkdirSync(RELEASE, { recursive: true });

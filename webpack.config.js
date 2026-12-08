@@ -72,9 +72,10 @@ module.exports = {
                     // Named individually rather than globbed: public/icons also
                     // holds the 1024px source masters, the PWA's icons and the
                     // build script, and none of that belongs in the extension.
-                    // The manifest references exactly these three.
+                    // The manifest references exactly these four.
                     filter: absolutePath => [
                         'icon-drawn16.png',
+                        'icon-drawn32.png',
                         'icon-drawn48.png',
                         'icon-drawn128.png',
                     ].includes(path.basename(absolutePath)),
