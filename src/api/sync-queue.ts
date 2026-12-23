@@ -119,9 +119,20 @@ export async function processQueue(): Promise<{ processed: number; failed: numbe
     }
 }
 
+export const SYNC_PUSH_BATCH_SIZE = 200;
+
+export function chunkEntries<T>(items: T[], size: number = SYNC_PUSH_BATCH_SIZE): T[][] {
+    if (size < 1) throw new Error('Batch size must be at least 1');
+    const batches: T[][] = [];
+    for (let i = 0; i < items.length; i += size) {
+        batches.push(items.slice(i, i + size));
+    }
+    return batches;
+}
+
 export async function fullSync(
     extraDeletes: SyncTombstone[] = [],
-): Promise<{ pushed: number; pulled: number; foreign: number; ok: boolean }> {
+): Promise<{ pushed: number; pulled: number; foreign: number; ok: boolean; error?: string }> {
     try {
         // Envelopes not signed by the current account are dropped on both legs.
         // After a key rotation the server still holds items sealed by the
@@ -135,7 +146,7 @@ export async function fullSync(
             // No account yet, or mid-reset. Syncing here would push whatever
             // happens to be left in storage against an account it may not
             // belong to.
-            return { pushed: 0, pulled: 0, foreign: 0, ok: false };
+            return { pushed: 0, pulled: 0, foreign: 0, ok: false, error: 'Keychain not initialized' };
         }
         const sigPublicKey = fromBase64(keychain.sigPublicKey);
         const isOurs = (item: EncryptedVaultItem) => isSignedByThisAccount(item, sigPublicKey);
@@ -150,18 +161,24 @@ export async function fullSync(
         const localIdentities = storedIdentities.filter(isOurs);
         const droppedIdentities = storedIdentities.length - localIdentities.length;
 
-        const cursor = await getSyncCursor();
+        let currentCursor = await getSyncCursor();
 
         const pushPayload = [...localItems, ...localIdentities, ...extraDeletes];
-        const pushResp = await pushChanges(pushPayload, cursor);
-        await setSyncCursor(pushResp.cursor);
+        if (pushPayload.length > 0) {
+            for (const batch of chunkEntries(pushPayload, SYNC_PUSH_BATCH_SIZE)) {
+                const pushResp = await pushChanges(batch, currentCursor);
+                currentCursor = pushResp.cursor;
+                await setSyncCursor(currentCursor);
+            }
+        }
 
-        const pullResp = await pullChanges(pushResp.cursor);
+        const pullResp = await pullChanges(currentCursor);
         await setSyncCursor(pullResp.cursor);
 
         const merged = [...localItems];
         const mergedIdentities = [...localIdentities];
         let foreignFromServer = 0;
+        let acceptedFromServer = 0;
         for (const remoteItem of pullResp.items ?? []) {
             // Route by what the envelope says it is. Identity envelopes are
             // structurally identical and signed the same way, so the same
@@ -183,9 +200,11 @@ export async function fullSync(
                 const localUpdated = new Date(target[idx].envelope.updatedAt).getTime();
                 if (remoteUpdated > localUpdated) {
                     target[idx] = remoteItem;
+                    acceptedFromServer += 1;
                 }
             } else {
                 target.push(remoteItem);
+                acceptedFromServer += 1;
             }
         }
 
@@ -195,13 +214,13 @@ export async function fullSync(
         await replaceAllEncryptedIdentities(mergedIdentities);
         return {
             pushed: pushPayload.length,
-            pulled: pullResp.items.length,
+            pulled: acceptedFromServer,
             foreign: droppedLocally + droppedIdentities + foreignFromServer,
             ok: true,
         };
     } catch (e) {
         console.warn('Full sync failed:', e);
-        return { pushed: 0, pulled: 0, foreign: 0, ok: false };
+        return { pushed: 0, pulled: 0, foreign: 0, ok: false, error: (e as Error).message };
     }
 }
 

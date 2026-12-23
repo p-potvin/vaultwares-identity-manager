@@ -13,7 +13,7 @@ import { createVaultItem as apiCreateItem, updateVaultItem as apiUpdateItem, del
 import { pushChanges, pullChanges } from '../api/sync';
 import { enqueueCreate, enqueueUpdate, enqueueDelete, processQueue, fullSync, startAutoSync, clearQueue } from '../api/sync-queue';
 import { generateIdentity as generateIdentityApi } from '../api/generation';
-import { fetchAccountKey, putAccountKey, getIdentityVaultId, fetchSealedKeychain, putSealedKeychain } from '../api/warden';
+import { fetchAccountKey, putAccountKey, getIdentityVaultId, fetchSealedKeychain, putSealedKeychain, fetchWhoami, fetchDevices } from '../api/warden';
 import { buildEnrollment, validateMasterPassword, type EnrollmentState } from '../crypto/enrollment';
 import { openAccountKeyBlob, openPortableKeychain, fromPortableKeychain } from '../crypto/account-key';
 import { prepareCeremony, performCreate, performGet, WebAuthnError, type PasskeyRecord, type VaultAccess } from '../webauthn/service';
@@ -65,7 +65,9 @@ export type MessageType =
     | 'GET_ENROLLMENT_STATE'
     | 'ENROLL_MASTER_PASSWORD'
     | 'BOOTSTRAP_FROM_MASTER_PASSWORD'
-    | 'RESET_DEVICE';
+    | 'RESET_DEVICE'
+    | 'TEST_SYNC_CONNECTION'
+    | 'GET_DEVICES';
 
 export interface Message {
     type: MessageType;
@@ -542,7 +544,17 @@ async function handleRestoreFromKit(payload: { kitEncoded: string; pin: string }
         await setCachedMasterKey(masterKey);
         await resetLockTimer();
         void updateTabBadge();
-        return { success: true };
+        await setSyncCursor('');
+        const syncResp = await handleSync();
+        return {
+            success: true,
+            data: {
+                pulled: syncResp.data?.pulled ?? 0,
+                foreign: syncResp.data?.foreign ?? 0,
+                syncOk: syncResp.data?.ok ?? false,
+                syncError: syncResp.data?.status?.error ?? null,
+            },
+        };
     } catch (e) {
         return { success: false, error: (e as Error).message };
     }
@@ -554,6 +566,7 @@ export interface SyncStatus {
     lastSuccessAt: string | null;
     pushed: number;
     pulled: number;
+    foreign: number;
     error: string | null;
 }
 
@@ -568,6 +581,7 @@ let syncStatus: SyncStatus = {
     lastSuccessAt: null,
     pushed: 0,
     pulled: 0,
+    foreign: 0,
     error: null,
 };
 
@@ -585,7 +599,8 @@ async function handleSync(): Promise<MessageResponse> {
             lastSuccessAt: syncResult.ok ? new Date().toISOString() : syncStatus.lastSuccessAt,
             pushed: syncResult.pushed,
             pulled: syncResult.pulled,
-            error: syncResult.ok ? null : 'Could not reach the local vault-warden',
+            foreign: syncResult.foreign,
+            error: syncResult.ok ? null : (syncResult.error ?? 'Could not reach vault-warden'),
         };
 
         return { success: true, data: { ...syncResult, ...queueResult, status: syncStatus } };
@@ -597,6 +612,24 @@ async function handleSync(): Promise<MessageResponse> {
 
 function handleGetSyncStatus(): MessageResponse {
     return { success: true, data: syncStatus };
+}
+
+async function handleTestSyncConnection(): Promise<MessageResponse> {
+    try {
+        const whoami = await fetchWhoami();
+        return { success: true, data: whoami };
+    } catch (e) {
+        return { success: false, error: (e as Error).message };
+    }
+}
+
+async function handleGetDevices(): Promise<MessageResponse> {
+    try {
+        const devices = await fetchDevices();
+        return { success: true, data: devices };
+    } catch (e) {
+        return { success: false, error: (e as Error).message };
+    }
 }
 
 async function handleGetPageMatches(payload: { url: string }): Promise<MessageResponse> {
@@ -1385,8 +1418,20 @@ async function handleBootstrapFromMasterPassword(payload: { password: string; pi
         }
         await localStore.set({ [ENROLLED_AT_KEY]: new Date().toISOString() });
         await resetLockTimer();
+        void updateTabBadge();
+        await setSyncCursor('');
+        const syncResp = await handleSync();
 
-        return { success: true, data: { deviceId } };
+        return {
+            success: true,
+            data: {
+                deviceId,
+                pulled: syncResp.data?.pulled ?? 0,
+                foreign: syncResp.data?.foreign ?? 0,
+                syncOk: syncResp.data?.ok ?? false,
+                syncError: syncResp.data?.status?.error ?? null,
+            },
+        };
     } catch (e) {
         return { success: false, error: (e as Error).message };
     }
@@ -1513,6 +1558,12 @@ chrome.runtime.onMessage.addListener((message: Message, sender, sendResponse) =>
                 break;
             case 'GET_SYNC_STATUS':
                 response = handleGetSyncStatus();
+                break;
+            case 'TEST_SYNC_CONNECTION':
+                response = await handleTestSyncConnection();
+                break;
+            case 'GET_DEVICES':
+                response = await handleGetDevices();
                 break;
             case 'GET_PAGE_IDENTITIES':
                 response = await handleGetPageIdentities(message.payload);

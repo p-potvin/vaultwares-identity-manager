@@ -15,6 +15,9 @@ import { useAutoUnlock } from '../utils/use-auto-unlock';
 import { ImportPanel } from './ImportPanel';
 import { EnrollPanel } from './EnrollPanel';
 import { KitRestorePanel } from './KitRestorePanel';
+import { SyncSettingsCard } from './SyncSettingsCard';
+import { MasterPasswordRestorePanel } from './MasterPasswordRestorePanel';
+import { DevicesPanel } from './DevicesPanel';
 
 /** A blank persona for the manual create path — no generation service involved. */
 function emptyIdentityData(): GeneratedIdentityData {
@@ -93,6 +96,7 @@ export default function App() {
     const [identityEditor, setIdentityEditor] = useState<IdentityEditorState | null>(null);
     const [identityError, setIdentityError] = useState('');
     const [showKitRestore, setShowKitRestore] = useState(false);
+    const [showMpRestore, setShowMpRestore] = useState(false);
 
     const checkInit = useCallback(async () => {
         const resp = await send<{ initialized: boolean }>({ type: 'INIT_CHECK' });
@@ -378,16 +382,26 @@ export default function App() {
                         {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Lock className="w-4 h-4" />}
                         {t('actionUnlock')}
                     </button>
-                    <div className="mt-4 pt-4 border-t border-vw-console-border/50">
-                        {!showKitRestore ? (
-                            <button
-                                onClick={() => setShowKitRestore(true)}
-                                className="text-xs text-vw-console-text-secondary hover:text-white transition-colors"
-                            >
-                                {t('kitRestoreLink')}
-                            </button>
-                        ) : (
+                    <div className="mt-4 pt-4 border-t border-vw-console-border/50 space-y-2">
+                        {!showKitRestore && !showMpRestore ? (
+                            <div className="flex flex-col items-start gap-1.5">
+                                <button
+                                    onClick={() => setShowKitRestore(true)}
+                                    className="text-xs text-vw-console-text-secondary hover:text-white transition-colors"
+                                >
+                                    {t('kitRestoreLink')}
+                                </button>
+                                <button
+                                    onClick={() => setShowMpRestore(true)}
+                                    className="text-xs text-vw-console-text-secondary hover:text-white transition-colors"
+                                >
+                                    {t('mpRestoreLink')}
+                                </button>
+                            </div>
+                        ) : showKitRestore ? (
                             <KitRestorePanel onRestored={handleUnlocked} />
+                        ) : (
+                            <MasterPasswordRestorePanel onRestored={handleUnlocked} />
                         )}
                     </div>
                 </div>
@@ -714,11 +728,18 @@ export default function App() {
                     {tab === 'settings' && (
                         <div className="space-y-6">
                             <SettingsPanel settings={settings} onSave={async (s) => { await send({ type: 'SAVE_SETTINGS', payload: s }); setSettings(s); }} />
+                            <SyncSettingsCard
+                                settings={settings}
+                                syncStatus={syncStatus}
+                                syncing={syncing}
+                                onSaveSettings={async (s) => { await send({ type: 'SAVE_SETTINGS', payload: s }); setSettings(s); }}
+                                onSync={handleSync}
+                            />
                             <EnrollPanel unlocked={unlocked} />
                             <ImportPanel existingItems={items} onImported={loadItems} />
                         </div>
                     )}
-                    {tab === 'devices' && <DevicesPanel />}
+                    {tab === 'devices' && <DevicesPanel onOpenSettings={() => setTab('settings')} />}
                 </div>
             </main>
         </div>
@@ -1423,52 +1444,6 @@ function ResetDevicePanel() {
                             {t('actionCancel')}
                         </button>
                     </div>
-                </div>
-            )}
-        </div>
-    );
-}
-
-function DevicesPanel() {
-    const [devices, setDevices] = useState<any[]>([]);
-    const [loading, setLoading] = useState(true);
-
-    useEffect(() => {
-        import('../api/devices').then(({ listDevices }) => {
-            listDevices().then((resp) => {
-                setDevices(resp.devices);
-                setLoading(false);
-            }).catch(() => setLoading(false));
-        });
-    }, []);
-
-    return (
-        <div className="max-w-xl">
-            <h1 className="text-2xl font-bold text-white mb-6">{t('vaultNavDevices')}</h1>
-            {loading ? (
-                <div className="flex items-center gap-2 text-vw-console-text-secondary"><Loader2 className="w-4 h-4 animate-spin" /> {t('vaultLoadingDevices')}</div>
-            ) : devices.length === 0 ? (
-                <div className="vw-card p-6 text-center">
-                    <Monitor className="w-10 h-10 text-vw-console-text-secondary/30 mx-auto mb-2" />
-                    <p className="text-sm text-vw-console-text-secondary">{t('vaultNoDevices')}</p>
-                </div>
-            ) : (
-                <div className="space-y-3">
-                    {devices.map((dev) => (
-                        <div key={dev.id} className="vw-card p-4 flex items-center gap-4">
-                            <Monitor className="w-5 h-5 text-vw-console-text-secondary" />
-                            <div className="flex-1">
-                                <div className="text-sm font-medium text-white">{dev.deviceName}</div>
-                                <div className="text-xs text-vw-console-text-secondary">{dev.platform} · {dev.deviceClass}</div>
-                            </div>
-                            <div className="flex items-center gap-2">
-                                {dev.deviceRole === 'master' && (
-                                    <span className="px-2 py-0.5 text-xs bg-vw-gold/20 text-vw-gold rounded-full font-medium">{t('deviceMaster')}</span>
-                                )}
-                                <span className={`w-2 h-2 rounded-full vw-led ${dev.approvalState === 'approved' ? 'bg-vw-signal-online' : dev.approvalState === 'pending' ? 'bg-vw-signal-warning' : 'bg-vw-signal-alert'}`} />
-                            </div>
-                        </div>
-                    ))}
                 </div>
             )}
         </div>

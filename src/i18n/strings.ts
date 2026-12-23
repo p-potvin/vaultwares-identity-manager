@@ -1196,8 +1196,8 @@ const STRINGS = {
         qc: 'Restaurer à partir d\u2019une trousse de récupération',
     },
     kitRestoreBody: {
-        en: 'If this vault lost its account keys — it unlocks but nothing decrypts or saves — import the recovery kit file you downloaded at setup and enter its PIN. Everything sealed to your account becomes readable again.',
-        qc: 'Si ce coffre a perdu ses clés de compte — il se déverrouille mais rien ne se déchiffre et rien ne s\u2019enregistre — importez le fichier de trousse de récupération téléchargé à la configuration et saisissez son NIP. Tout ce qui est scellé à votre compte redevient lisible.',
+        en: 'A recovery kit restores your account encryption keys (not your logins directly) and immediately syncs any items held on vault-warden. If your vault is still empty afterwards, import a CSV or JSON backup below.',
+        qc: 'Une trousse de récupération restaure vos clés de chiffrement (et non vos identifiants directement) puis synchronise aussitôt les éléments stockés sur vault-warden. Si votre coffre reste vide ensuite, importez une sauvegarde CSV ou JSON ci-dessous.',
     },
     kitRestoreFileLabel: {
         en: 'Recovery kit file',
@@ -1220,8 +1220,146 @@ const STRINGS = {
         qc: 'Restaurer le coffre',
     },
     kitRestoreSuccess: {
-        en: 'Vault restored.',
-        qc: 'Coffre restauré.',
+        en: 'Keys restored.',
+        qc: 'Clés restaurées.',
+    },
+    kitRestoreSyncedItems: {
+        en: 'Keys restored and synced {n} items from vault-warden.',
+        qc: 'Clés restaurées et {n} éléments synchronisés depuis vault-warden.',
+    },
+    kitRestoreEmptySync: {
+        en: 'Keys restored — no items found on vault-warden. Import a CSV or JSON backup in Settings if needed.',
+        qc: 'Clés restaurées — aucun élément trouvé sur vault-warden. Importez une sauvegarde CSV ou JSON dans Paramètres au besoin.',
+    },
+    kitRestoreSyncWarning: {
+        en: 'Keys restored, but sync failed: {error}',
+        qc: 'Clés restaurées, mais la synchronisation a échoué : {error}',
+    },
+
+    /* -------------------------------------------------------- sync settings */
+    syncSettingsTitle: {
+        en: 'Sync Server (vault-warden)',
+        qc: 'Serveur de synchronisation (vault-warden)',
+    },
+    syncSettingsSubtitle: {
+        en: 'Encrypted envelopes sync to this tailnet-only vault-warden server.',
+        qc: 'Les enveloppes chiffrées se synchronisent vers ce serveur vault-warden sur le tailnet.',
+    },
+    syncServerUrlLabel: {
+        en: 'Sync Server URL',
+        qc: 'URL du serveur de synchronisation',
+    },
+    syncServerUrlHint: {
+        en: 'Default: {url}',
+        qc: 'Par défaut : {url}',
+    },
+    syncResetDefault: {
+        en: 'Reset default',
+        qc: 'Réinitialiser',
+    },
+    syncSaveAndTest: {
+        en: 'Save & Test Connection',
+        qc: 'Enregistrer et tester',
+    },
+    syncNowAction: {
+        en: 'Sync Now',
+        qc: 'Synchroniser',
+    },
+    syncPermissionMissing: {
+        en: 'Browser host permission is not granted for {origin}. Firefox MV3 requires this for background sync.',
+        qc: 'L’autorisation d’hôte du navigateur n’est pas accordée pour {origin}. Firefox MV3 l’exige pour la synchronisation en arrière-plan.',
+    },
+    syncGrantPermission: {
+        en: 'Grant host permission',
+        qc: 'Accorder l’autorisation',
+    },
+    syncConnectedAs: {
+        en: 'Connected as {login} on {node}',
+        qc: 'Connecté en tant que {login} sur {node}',
+    },
+    syncLastResult: {
+        en: 'Pushed {pushed}, pulled {pulled}.',
+        qc: '{pushed} envoyés, {pulled} reçus.',
+    },
+    syncLastResultWithForeign: {
+        en: 'Pushed {pushed}, pulled {pulled} ({foreign} from another key ignored).',
+        qc: '{pushed} envoyés, {pulled} reçus ({foreign} d’une autre clé ignorés).',
+    },
+    kitRestoreForeignOnly: {
+        en: 'Keys restored — {foreign} item(s) on vault-warden belong to a different keypair and were skipped. Import a CSV/JSON backup in Settings if needed.',
+        qc: 'Clés restaurées — {foreign} élément(s) sur vault-warden appartiennent à une autre paire de clés et ont été ignorés. Importez une sauvegarde CSV/JSON dans Paramètres au besoin.',
+    },
+
+    /* ------------------------------------------------------------ devices */
+    devicesTailnetSubtitle: {
+        en: 'Tailnet devices seen for {login}',
+        qc: 'Appareils du tailnet observés pour {login}',
+    },
+    devicesThisDevice: {
+        en: 'This device',
+        qc: 'Cet appareil',
+    },
+    devicesRefresh: {
+        en: 'Refresh',
+        qc: 'Actualiser',
+    },
+    devicesHowToAddTitle: {
+        en: 'How devices connect',
+        qc: 'Comment connecter un appareil',
+    },
+    devicesHowToAddBody: {
+        en: 'Devices join automatically over Tailscale — there is no manual device registration. Install the extension on another computer (or open warden.vaultwares.ca on your phone) and sign in with your master password.',
+        qc: 'Les appareils se connectent automatiquement via Tailscale — aucune inscription manuelle n’est requise. Installez l’extension sur un autre ordinateur (ou ouvrez warden.vaultwares.ca sur votre téléphone) et connectez-vous avec votre mot de passe maître.',
+    },
+    devicesOpenSettings: {
+        en: 'Open multi-device settings',
+        qc: 'Ouvrir les paramètres multi-appareils',
+    },
+    devicesLoadFailed: {
+        en: 'Could not reach vault-warden for device list.',
+        qc: 'Impossible de joindre vault-warden pour la liste des appareils.',
+    },
+    devicesEventsCount: {
+        en: '{n} sync events',
+        qc: '{n} événements de synchro',
+    },
+
+    /* ------------------------------------------- master password bootstrap */
+    mpRestoreLink: {
+        en: 'Sign in with master password',
+        qc: 'Se connecter avec le mot de passe maître',
+    },
+    mpRestoreTitle: {
+        en: 'Sign in with master password',
+        qc: 'Connexion avec le mot de passe maître',
+    },
+    mpRestoreBody: {
+        en: 'Pulls the keychain saved on vault-warden onto this browser and sets a local quick-unlock PIN.',
+        qc: 'Récupère le trousseau enregistré sur vault-warden vers ce navigateur et définit un NIP local.',
+    },
+    mpRestorePasswordLabel: {
+        en: 'Master password',
+        qc: 'Mot de passe maître',
+    },
+    mpRestorePinOptionalLabel: {
+        en: 'Local PIN (optional)',
+        qc: 'NIP local (facultatif)',
+    },
+    mpRestoreAction: {
+        en: 'Sign in & sync',
+        qc: 'Se connecter et synchroniser',
+    },
+    mpRestoreSuccess: {
+        en: 'Signed in and synced.',
+        qc: 'Connecté et synchronisé.',
+    },
+    enrollReplaceToggle: {
+        en: 'Replace server master password with this browser’s vault',
+        qc: 'Remplacer le mot de passe maître du serveur par le coffre de ce navigateur',
+    },
+    enrollReplaceWarning: {
+        en: 'Use this if the master password on vault-warden is from an old/abandoned setup. It overwrites the server’s copy with this browser’s keys so other devices can sync to this vault.',
+        qc: 'Utilisez ceci si le mot de passe maître sur vault-warden provient d’une ancienne configuration. Cela remplace la copie du serveur par les clés de ce navigateur afin que vos autres appareils se synchronisent à ce coffre.',
     },
     kitRestoreFailed: {
         en: 'Restore failed.',

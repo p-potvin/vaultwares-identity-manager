@@ -58,6 +58,24 @@ export async function fetchWhoami(): Promise<WardenWhoami> {
     return localFetch<WardenWhoami>('/whoami');
 }
 
+export interface WardenDevice {
+    node: string;
+    last_seen: string | null;
+    event_count: number;
+    is_current: boolean;
+}
+
+export interface WardenDevicesResponse {
+    login: string;
+    current_node: string;
+    enrolled: boolean;
+    devices: WardenDevice[];
+}
+
+export async function fetchDevices(): Promise<WardenDevicesResponse> {
+    return localFetch<WardenDevicesResponse>('/devices');
+}
+
 /* ---------------------------------------------------------- account key */
 
 /** Returns null when no key is enrolled yet (vault-warden answers 404). */

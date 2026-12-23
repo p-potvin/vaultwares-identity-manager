@@ -24,6 +24,7 @@ export function KitRestorePanel({ variant = 'console', onRestored }: {
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     const [done, setDone] = useState(false);
+    const [doneMessage, setDoneMessage] = useState('');
     const fileInput = useRef<HTMLInputElement>(null);
 
     const warm = variant === 'warm';
@@ -55,6 +56,19 @@ export function KitRestorePanel({ variant = 'console', onRestored }: {
         });
         setBusy(false);
         if (resp?.success) {
+            const pulled = typeof resp.data?.pulled === 'number' ? resp.data.pulled : 0;
+            const foreign = typeof resp.data?.foreign === 'number' ? resp.data.foreign : 0;
+            const syncOk = resp.data?.syncOk !== false;
+            const syncError = resp.data?.syncError as string | null | undefined;
+            if (!syncOk && syncError) {
+                setDoneMessage(t('kitRestoreSyncWarning', { error: syncError }));
+            } else if (pulled > 0) {
+                setDoneMessage(t('kitRestoreSyncedItems', { n: String(pulled) }));
+            } else if (foreign > 0) {
+                setDoneMessage(t('kitRestoreForeignOnly', { foreign: String(foreign) }));
+            } else {
+                setDoneMessage(t('kitRestoreEmptySync'));
+            }
             setDone(true);
             onRestored();
         } else {
@@ -65,8 +79,8 @@ export function KitRestorePanel({ variant = 'console', onRestored }: {
     if (done) {
         return (
             <p className={`flex items-center gap-2 text-sm ${warm ? 'text-[#161320]' : 'text-white'}`}>
-                <Check className="w-4 h-4 text-vw-signal-online" />
-                {t('kitRestoreSuccess')}
+                <Check className="w-4 h-4 text-vw-signal-online flex-shrink-0" />
+                <span>{doneMessage || t('kitRestoreSuccess')}</span>
             </p>
         );
     }

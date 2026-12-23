@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Smartphone, AlertCircle, Check, Loader2, Lock, Eye, EyeOff } from 'lucide-react';
 import { describeEnrollment, type EnrollmentState } from '../crypto/enrollment';
 import { MIN_MASTER_PASSWORD_LENGTH } from '../crypto/account-key';
+import { MasterPasswordRestorePanel } from './MasterPasswordRestorePanel';
+import { t } from '../i18n/strings';
 
 /**
  * Setting a master password so other devices can open this vault.
@@ -22,6 +24,7 @@ export function EnrollPanel({ unlocked }: { unlocked: boolean }) {
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     const [done, setDone] = useState(false);
+    const [showReplace, setShowReplace] = useState(false);
 
     const load = useCallback(async () => {
         const response = await chrome.runtime.sendMessage({ type: 'GET_ENROLLMENT_STATE' }) as
@@ -64,6 +67,79 @@ export function EnrollPanel({ unlocked }: { unlocked: boolean }) {
     const tooShort = password.length > 0 && password.length < MIN_MASTER_PASSWORD_LENGTH;
     const mismatch = confirmation.length > 0 && password !== confirmation;
 
+    const enrollmentForm = !unlocked ? (
+        <div className="flex items-center gap-2 px-3 py-2 rounded-lg border border-vw-console-border bg-vw-console-surface text-xs text-vw-console-text-secondary">
+            <Lock className="w-4 h-4 flex-shrink-0" />
+            <span>Unlock the vault first — the key being wrapped only exists while it is open.</span>
+        </div>
+    ) : (
+        <div className="space-y-3">
+            <div>
+                <label className="block text-xs font-medium text-vw-console-text-secondary mb-1.5">
+                    Master password
+                </label>
+                <div className="flex gap-2">
+                    <input
+                        type={reveal ? 'text' : 'password'}
+                        value={password}
+                        onChange={(e) => { setPassword(e.target.value); setError(''); }}
+                        placeholder={`At least ${MIN_MASTER_PASSWORD_LENGTH} characters`}
+                        className="w-full px-3 py-2 bg-vw-console-surface border border-vw-console-border rounded-lg text-sm text-white focus:outline-none focus:border-vw-gold"
+                    />
+                    <button
+                        onClick={() => setReveal(!reveal)}
+                        className="px-3 bg-vw-console-surface border border-vw-console-border rounded-lg text-vw-console-text-secondary hover:text-white"
+                    >
+                        {reveal ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                </div>
+                {tooShort && (
+                    <p className="text-[11px] text-vw-signal-warning mt-1">
+                        {password.length}/{MIN_MASTER_PASSWORD_LENGTH} characters
+                    </p>
+                )}
+            </div>
+
+            <div>
+                <label className="block text-xs font-medium text-vw-console-text-secondary mb-1.5">
+                    Confirm
+                </label>
+                <input
+                    type={reveal ? 'text' : 'password'}
+                    value={confirmation}
+                    onChange={(e) => { setConfirmation(e.target.value); setError(''); }}
+                    className="w-full px-3 py-2 bg-vw-console-surface border border-vw-console-border rounded-lg text-sm text-white focus:outline-none focus:border-vw-gold"
+                />
+                {mismatch && (
+                    <p className="text-[11px] text-vw-signal-warning mt-1">The two entries do not match.</p>
+                )}
+            </div>
+
+            <p className="text-[11px] text-vw-console-text-secondary/70 leading-relaxed">
+                Your items are not re-encrypted — this wraps the existing key, so
+                nothing in the vault changes and a later password change will not
+                touch them either. There is no recovery if you forget it.
+            </p>
+
+            {error && (
+                <div className="flex items-start gap-2 px-3 py-2 rounded-lg border border-vw-signal-alert/40 bg-vw-signal-alert/10 text-xs text-vw-signal-alert">
+                    <AlertCircle className="w-4 h-4 flex-shrink-0 mt-px" />
+                    <span>{error}</span>
+                </div>
+            )}
+
+            <button
+                onClick={enroll}
+                disabled={busy || password.length < MIN_MASTER_PASSWORD_LENGTH || password !== confirmation}
+                className="w-full py-2.5 bg-vw-gold text-vw-console-bg rounded-lg text-sm font-medium hover:bg-[#C69431] disabled:opacity-50 flex items-center justify-center gap-2"
+            >
+                {busy
+                    ? <><Loader2 className="w-4 h-4 animate-spin" /> Enrolling…</>
+                    : 'Set master password'}
+            </button>
+        </div>
+    );
+
     return (
         <div className="vw-card p-5">
             <div className="flex items-center gap-2 mb-1">
@@ -92,93 +168,32 @@ export function EnrollPanel({ unlocked }: { unlocked: boolean }) {
                 </div>
             )}
 
-            {state.status === 'local-only' && (
-                <>
-                    {!unlocked && (
-                        <div className="flex items-center gap-2 px-3 py-2 rounded-lg border border-vw-console-border bg-vw-console-surface text-xs text-vw-console-text-secondary">
-                            <Lock className="w-4 h-4 flex-shrink-0" />
-                            <span>Unlock the vault first — the key being wrapped only exists while it is open.</span>
-                        </div>
-                    )}
-
-                    {unlocked && (
-                        <div className="space-y-3">
-                            <div>
-                                <label className="block text-xs font-medium text-vw-console-text-secondary mb-1.5">
-                                    Master password
-                                </label>
-                                <div className="flex gap-2">
-                                    <input
-                                        type={reveal ? 'text' : 'password'}
-                                        value={password}
-                                        onChange={(e) => { setPassword(e.target.value); setError(''); }}
-                                        placeholder={`At least ${MIN_MASTER_PASSWORD_LENGTH} characters`}
-                                        className="w-full px-3 py-2 bg-vw-console-surface border border-vw-console-border rounded-lg text-sm text-white focus:outline-none focus:border-vw-gold"
-                                    />
-                                    <button
-                                        onClick={() => setReveal(!reveal)}
-                                        className="px-3 bg-vw-console-surface border border-vw-console-border rounded-lg text-vw-console-text-secondary hover:text-white"
-                                    >
-                                        {reveal ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                                    </button>
-                                </div>
-                                {tooShort && (
-                                    <p className="text-[11px] text-vw-signal-warning mt-1">
-                                        {password.length}/{MIN_MASTER_PASSWORD_LENGTH} characters
-                                    </p>
-                                )}
-                            </div>
-
-                            <div>
-                                <label className="block text-xs font-medium text-vw-console-text-secondary mb-1.5">
-                                    Confirm
-                                </label>
-                                <input
-                                    type={reveal ? 'text' : 'password'}
-                                    value={confirmation}
-                                    onChange={(e) => { setConfirmation(e.target.value); setError(''); }}
-                                    className="w-full px-3 py-2 bg-vw-console-surface border border-vw-console-border rounded-lg text-sm text-white focus:outline-none focus:border-vw-gold"
-                                />
-                                {mismatch && (
-                                    <p className="text-[11px] text-vw-signal-warning mt-1">The two entries do not match.</p>
-                                )}
-                            </div>
-
-                            <p className="text-[11px] text-vw-console-text-secondary/70 leading-relaxed">
-                                Your items are not re-encrypted — this wraps the existing key, so
-                                nothing in the vault changes and a later password change will not
-                                touch them either. There is no recovery if you forget it.
-                            </p>
-
-                            {error && (
-                                <div className="flex items-start gap-2 px-3 py-2 rounded-lg border border-vw-signal-alert/40 bg-vw-signal-alert/10 text-xs text-vw-signal-alert">
-                                    <AlertCircle className="w-4 h-4 flex-shrink-0 mt-px" />
-                                    <span>{error}</span>
-                                </div>
-                            )}
-
-                            <button
-                                onClick={enroll}
-                                disabled={busy || password.length < MIN_MASTER_PASSWORD_LENGTH || password !== confirmation}
-                                className="w-full py-2.5 bg-vw-gold text-vw-console-bg rounded-lg text-sm font-medium hover:bg-[#C69431] disabled:opacity-50 flex items-center justify-center gap-2"
-                            >
-                                {busy
-                                    ? <><Loader2 className="w-4 h-4 animate-spin" /> Enrolling…</>
-                                    : 'Set master password'}
-                            </button>
-                        </div>
-                    )}
-                </>
-            )}
+            {state.status === 'local-only' && enrollmentForm}
 
             {state.status === 'remote-available' && (
-                <div className="flex items-start gap-2 px-3 py-2 rounded-lg border border-vw-console-border bg-vw-console-surface text-xs text-vw-console-text-secondary">
-                    <AlertCircle className="w-4 h-4 flex-shrink-0 mt-px" />
-                    <span>
-                        This account is already enrolled elsewhere. Bring this browser online from
-                        the unlock screen rather than setting a new password here, which would
-                        strand the other devices.
-                    </span>
+                <div className="space-y-4">
+                    <div className="p-3.5 rounded-lg border border-vw-console-border bg-vw-console-surface">
+                        <p className="text-xs font-medium text-white mb-2">{t('mpRestoreTitle')}</p>
+                        <MasterPasswordRestorePanel onRestored={() => window.location.reload()} />
+                    </div>
+
+                    <div className="pt-2 border-t border-vw-console-border/50">
+                        <button
+                            type="button"
+                            onClick={() => setShowReplace(!showReplace)}
+                            className="text-xs text-vw-gold hover:underline"
+                        >
+                            {t('enrollReplaceToggle')}
+                        </button>
+                        {showReplace && (
+                            <div className="mt-3 space-y-3">
+                                <p className="text-[11px] text-vw-console-text-secondary/80 leading-relaxed">
+                                    {t('enrollReplaceWarning')}
+                                </p>
+                                {enrollmentForm}
+                            </div>
+                        )}
+                    </div>
                 </div>
             )}
 

@@ -1,6 +1,6 @@
 {
   "name": "vaultwares-identity-manager",
-  "version": "2.1.17",
+  "version": "2.1.19",
   "description": "VaultWares Identity Manager — PQC zero-knowledge password, passkey & identity vault browser extension",
   "private": true,
   "scripts": {
@@ -15,7 +15,8 @@
     "test:webauthn": "node test/webauthn-conformance.mjs",
     "test:import": "node test/import-parsers.mjs",
     "test:domain": "node test/domain-matching.mjs",
-    "test": "npm run typecheck && npm run test:domain && npm run test:import && npm run test:portability && npm run test:webauthn",
+    "test:sync": "node test/sync-batching.mjs",
+    "test": "npm run typecheck && npm run test:domain && npm run test:import && npm run test:portability && npm run test:webauthn && npm run test:sync",
     "test:portability": "node test/account-portability.mjs",
     "test:warden-live": "node test/warden-live.mjs"
   },

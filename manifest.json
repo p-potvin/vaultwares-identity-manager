@@ -1,7 +1,7 @@
 {
     "manifest_version": 3,
     "name": "VaultWares — Identity Manager",
-    "version": "2.1.17",
+    "version": "2.1.19",
     "description": "PQC zero-knowledge password, identity, passkey, card, and TOTP vault with encrypted sync.",
     "permissions": [
         "storage",
@@ -11,6 +11,7 @@
         "tabs"
     ],
     "host_permissions": [
+        "https://warden.vaultwares.ca/*",
         "<all_urls>"
     ],
     "background": {

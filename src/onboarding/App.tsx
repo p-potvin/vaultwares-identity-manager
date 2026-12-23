@@ -2,8 +2,9 @@ import React, { useState } from 'react';
 import { Shield, Lock, Download, Check, AlertTriangle, Loader2 } from 'lucide-react';
 import { t } from '../i18n/strings';
 import { KitRestorePanel } from '../vault/KitRestorePanel';
+import { MasterPasswordRestorePanel } from '../vault/MasterPasswordRestorePanel';
 
-type Step = 'welcome' | 'account' | 'pin' | 'recovery' | 'done' | 'restore';
+type Step = 'welcome' | 'account' | 'pin' | 'recovery' | 'done' | 'restore' | 'master-password';
 
 function send<T>(msg: { type: string; payload?: any }): Promise<{ success: boolean; data?: T; error?: string }> {
     return chrome.runtime.sendMessage(msg);
@@ -115,12 +116,20 @@ export default function App() {
                         >
                             {t('onboardGetStarted')}
                         </button>
-                        <button
-                            onClick={() => setStep('restore')}
-                            className="text-xs text-[#161320]/60 hover:text-[#161320] transition-colors"
-                        >
-                            {t('kitRestoreLink')}
-                        </button>
+                        <div className="flex flex-col items-start gap-2">
+                            <button
+                                onClick={() => setStep('restore')}
+                                className="text-xs text-[#161320]/60 hover:text-[#161320] transition-colors"
+                            >
+                                {t('kitRestoreLink')}
+                            </button>
+                            <button
+                                onClick={() => setStep('master-password')}
+                                className="text-xs text-[#161320]/60 hover:text-[#161320] transition-colors"
+                            >
+                                {t('mpRestoreLink')}
+                            </button>
+                        </div>
                     </div>
                 )}
 
@@ -131,6 +140,28 @@ export default function App() {
                             <p className="text-sm text-[#161320]/70">{t('kitRestoreBody')}</p>
                         </div>
                         <KitRestorePanel
+                            variant="warm"
+                            onRestored={() => {
+                                chrome.tabs.create({ url: chrome.runtime.getURL('vault.html') });
+                                window.close();
+                            }}
+                        />
+                        <button
+                            onClick={() => setStep('welcome')}
+                            className="text-xs text-[#161320]/60 hover:text-[#161320] transition-colors"
+                        >
+                            {t('actionCancel')}
+                        </button>
+                    </div>
+                )}
+
+                {step === 'master-password' && (
+                    <div className="space-y-6">
+                        <div className="space-y-2">
+                            <h2 className="text-lg font-semibold text-[#161320]">{t('mpRestoreTitle')}</h2>
+                            <p className="text-sm text-[#161320]/70">{t('mpRestoreBody')}</p>
+                        </div>
+                        <MasterPasswordRestorePanel
                             variant="warm"
                             onRestored={() => {
                                 chrome.tabs.create({ url: chrome.runtime.getURL('vault.html') });
