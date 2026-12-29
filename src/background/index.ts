@@ -131,10 +131,14 @@ onMasterKeyCleared(() => openedItems.clear());
  * much as an edit.
  */
 const LAST_USED_KEY = 'vw_last_used';
-let lastUsed: Record<string, string> | null = null;
+let lastUsed: Promise<Record<string, string>> | null = null;
 
-async function getLastUsed(): Promise<Record<string, string>> {
-    lastUsed ??= ((await localStore.get(LAST_USED_KEY))[LAST_USED_KEY] as Record<string, string>) ?? {};
+/** One read shared by every caller, so two of them never write from different copies. */
+function getLastUsed(): Promise<Record<string, string>> {
+    lastUsed ??= localStore.get(LAST_USED_KEY).then(
+        stored => (stored[LAST_USED_KEY] as Record<string, string>) ?? {},
+        error => { lastUsed = null; throw error; },
+    );
     return lastUsed;
 }
 

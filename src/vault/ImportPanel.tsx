@@ -84,9 +84,9 @@ export function ImportPanel({ existingItems, onImported }: {
         for (let at = 0; at < chosen.length; at += IMPORT_BATCH) {
             const batch = chosen.slice(at, at + IMPORT_BATCH)
                 .map(({ itemType, data, metadata }) => ({ itemType, data, metadata }));
-            const reply = await send<{ created: number }>('CREATE_ITEMS', { items: batch });
+            const reply = await send<VaultItem[]>('CREATE_ITEMS', { items: batch });
             if (!reply.success) { failure = reply.error ?? t('importFailed'); break; }
-            saved += reply.data?.created ?? 0;
+            saved += reply.data?.length ?? 0;
             setProgress({ done: at + batch.length, total: chosen.length });
         }
         setError(failure);
