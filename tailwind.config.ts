@@ -5,6 +5,24 @@ const config: Config = {
     theme: {
         extend: {
             colors: {
+                // Follow the light and dark theme; see src/theme/revisited.css.
+                't-canvas': 'var(--vw-canvas)',
+                't-surface': 'var(--vw-surface)',
+                't-panel': 'var(--vw-panel)',
+                't-raised': 'var(--vw-raised)',
+                't-hover': 'var(--vw-hover)',
+                't-selected': 'var(--vw-selected)',
+                't-line': 'var(--vw-line)',
+                't-ink': 'var(--vw-ink)',
+                't-dim': 'var(--vw-dim)',
+                't-accent': 'var(--vw-accent)',
+                't-accent-fill': 'var(--vw-accent-fill)',
+                't-on-accent': 'var(--vw-on-accent)',
+                't-violet': 'var(--vw-violet)',
+                't-online': 'var(--vw-online)',
+                't-relay': 'var(--vw-relay)',
+                't-warning': 'var(--vw-warning)',
+                't-alert': 'var(--vw-alert)',
                 'vw-warm-bg': 'var(--vault-warm-bg)',
                 'vw-warm-raised': 'var(--vault-warm-raised)',
                 'vw-warm-muted': 'var(--vault-warm-muted)',

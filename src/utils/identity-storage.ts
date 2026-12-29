@@ -24,25 +24,31 @@ export async function getEncryptedIdentities(): Promise<EncryptedVaultItem[]> {
     return (result[IDENTITIES_KEY] as EncryptedVaultItem[]) ?? [];
 }
 
-export async function saveEncryptedIdentity(enc: EncryptedVaultItem): Promise<void> {
-    const items = await getEncryptedIdentities();
-    const idx = items.findIndex(i => i.id === enc.id);
-    if (idx >= 0) {
-        items[idx] = enc;
-    } else {
-        items.push(enc);
-    }
-    await localStore.set({ [IDENTITIES_KEY]: items });
+/** One change at a time, for the same reason as `mutateEncryptedItems`. */
+let identitiesLock: Promise<unknown> = Promise.resolve();
+
+export function mutateEncryptedIdentities(
+    change: (items: readonly EncryptedVaultItem[]) => EncryptedVaultItem[] | null,
+): Promise<void> {
+    const run = identitiesLock.then(async () => {
+        const next = change(await getEncryptedIdentities());
+        if (next) await localStore.set({ [IDENTITIES_KEY]: next });
+    });
+    identitiesLock = run.catch(() => undefined);
+    return run;
 }
 
-export async function deleteEncryptedIdentity(id: string): Promise<void> {
-    const items = await getEncryptedIdentities();
-    const filtered = items.filter(i => i.id !== id);
-    await localStore.set({ [IDENTITIES_KEY]: filtered });
+export function saveEncryptedIdentity(enc: EncryptedVaultItem): Promise<void> {
+    return mutateEncryptedIdentities(items =>
+        items.some(i => i.id === enc.id) ? items.map(i => (i.id === enc.id ? enc : i)) : [...items, enc]);
 }
 
-export async function replaceAllEncryptedIdentities(items: EncryptedVaultItem[]): Promise<void> {
-    await localStore.set({ [IDENTITIES_KEY]: items });
+export function deleteEncryptedIdentity(id: string): Promise<void> {
+    return mutateEncryptedIdentities(items => items.filter(i => i.id !== id));
+}
+
+export function replaceAllEncryptedIdentities(items: EncryptedVaultItem[]): Promise<void> {
+    return mutateEncryptedIdentities(() => items);
 }
 
 export function encryptIdentity(

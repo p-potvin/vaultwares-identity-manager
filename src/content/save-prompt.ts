@@ -6,146 +6,104 @@
  * locked out of an account a password manager just created for you.
  */
 
-import { TOKENS, HOST_RESET, BASE_FONT_STYLE } from './tokens';
+import { CARD_STYLE, TOKENS, el, mark, onPress, openSurface } from './tokens';
 import { t } from '../i18n/strings';
 
 const HOST_ID = 'vw-save-prompt';
 
 export interface SavePromptOptions {
     mode: 'save' | 'update';
-    domain: string;
+    label: string;
     username: string;
-    onConfirm: () => void;
+    onConfirm: (edited: { label: string; username: string }) => void;
     onDismiss: () => void;
+    onNever: () => void;
 }
 
-function styleSheet(): string {
-    return `
-        ${BASE_FONT_STYLE}
-        .toast {
-            position: fixed;
-            top: 16px;
-            right: 16px;
-            width: 320px;
-            background: ${TOKENS.consoleSurface};
-            border: 1px solid ${TOKENS.consoleBorderSubtle};
-            border-radius: ${TOKENS.radiusLg};
-            box-shadow: ${TOKENS.shadowOverlay};
-            padding: 16px;
-            color: ${TOKENS.consoleTextStrong};
-        }
-        .brand {
-            display: flex; align-items: center; gap: 8px;
-            font-size: 10px; font-weight: 600;
-            letter-spacing: 0.5px; text-transform: uppercase;
-            color: ${TOKENS.gold};
-            margin-bottom: 8px;
-        }
-        .brand .dot { width: 7px; height: 7px; border-radius: 50%; background: ${TOKENS.gold}; }
-        .title { font-size: 14px; font-weight: 600; line-height: 1.35; margin-bottom: 8px; }
-        .detail {
-            font-size: 12px;
-            color: ${TOKENS.consoleTextSecondary};
-            background: ${TOKENS.consoleBg};
-            border: 1px solid ${TOKENS.consoleBorderSubtle};
-            border-radius: ${TOKENS.radiusSm};
-            padding: 8px 10px;
-            margin-bottom: 12px;
-            overflow-wrap: anywhere;
-        }
-        .detail .who { color: ${TOKENS.consoleTextStrong}; }
-        .actions { display: flex; gap: 8px; }
-        .primary {
-            flex: 1;
-            padding: 9px 12px;
-            border-radius: ${TOKENS.radiusMd};
-            background: ${TOKENS.gold};
-            color: ${TOKENS.consoleBg};
-            font-size: 13px; font-weight: 600;
-        }
-        .secondary {
-            flex: 1;
-            padding: 9px 12px;
-            border-radius: ${TOKENS.radiusMd};
-            border: 1px solid ${TOKENS.consoleBorderSubtle};
-            color: ${TOKENS.consoleTextSecondary};
-            font-size: 13px;
-        }
-        .secondary:hover { background: ${TOKENS.consoleRaised}; color: ${TOKENS.consoleTextStrong}; }
-    `;
-}
+const CSS = `
+    ${CARD_STYLE}
+    .field { display: block; padding: 8px 14px; border: 1px solid ${TOKENS.line}; background: ${TOKENS.surface}; }
+    .field + .field { border-top: none; }
+    .field:first-of-type { border-radius: ${TOKENS.radiusMd} ${TOKENS.radiusMd} 0 0; }
+    .field:last-of-type { border-radius: 0 0 ${TOKENS.radiusMd} ${TOKENS.radiusMd}; }
+    .field:only-of-type { border-radius: ${TOKENS.radiusMd}; }
+    .field:focus-within { background: ${TOKENS.raised}; }
+    .field span { display: block; font-size: 12px; line-height: 16px; color: ${TOKENS.dim}; }
+    .field input { width: 100%; border: none; outline: none; background: none; color: ${TOKENS.ink}; font-size: 14px; line-height: 20px; }
+    .actions { display: flex; gap: 8px; margin-top: 14px; }
+    .actions > * { flex: 1; }
+    .never { display: block; margin: 12px auto 0; font-size: 12px; color: ${TOKENS.dim}; }
+    .never:hover { color: ${TOKENS.ink}; text-decoration: underline; }
+`;
 
 export function dismissSavePrompt(): void {
     document.getElementById(HOST_ID)?.remove();
 }
 
 export function showSavePrompt(options: SavePromptOptions): void {
-    dismissSavePrompt();
+    const { host, root } = openSurface(HOST_ID, CSS);
+    const update = options.mode === 'update';
+    const heading = update ? t('savePromptUpdateTitle') : t('savePromptTitle');
 
-    const host = document.createElement('div');
-    host.id = HOST_ID;
-    host.setAttribute('style', HOST_RESET);
-    const root = host.attachShadow({ mode: 'closed' });
+    const card = el('form', 'card');
+    card.setAttribute('role', 'dialog');
+    card.setAttribute('aria-label', heading);
 
-    const style = document.createElement('style');
-    style.textContent = styleSheet();
-    root.appendChild(style);
+    const close = el('button', 'close', '×');
+    close.type = 'button';
+    close.setAttribute('aria-label', t('savePromptDismiss'));
+    const head = el('div', 'head');
+    head.append(mark(24), el('div', 'title', heading), close);
 
-    const toast = document.createElement('div');
-    toast.className = 'toast';
-    toast.setAttribute('role', 'dialog');
+    const field = (label: string, value: string): [HTMLElement, HTMLInputElement] => {
+        const box = el('label', 'field');
+        const input = el('input');
+        input.value = value;
+        input.spellcheck = false;
+        input.autocomplete = 'off';
+        box.append(el('span', '', label), input);
+        return [box, input];
+    };
+    const [labelBox, label] = field(t('fieldTitle'), options.label);
+    const [userBox, username] = field(t('fieldUsername'), options.username);
+    // An update changes the password of an item that already has its name.
+    if (update) { username.readOnly = true; label.readOnly = true; }
 
-    const brand = document.createElement('div');
-    brand.className = 'brand';
-    const dot = document.createElement('span');
-    dot.className = 'dot';
-    brand.append(dot, document.createTextNode('VaultWares'));
+    const save = el('button', 'primary', update ? t('savePromptUpdate') : t('savePromptSave'));
+    save.type = 'button';
+    const later = el('button', 'secondary', t('savePromptDismiss'));
+    later.type = 'button';
+    const actions = el('div', 'actions');
+    actions.append(later, save);
+    const never = el('button', 'never', t('saveNever'));
+    never.type = 'button';
 
-    const title = document.createElement('div');
-    title.className = 'title';
-    title.textContent = options.mode === 'update'
-        ? t('savePromptUpdateTitle')
-        : t('savePromptTitle');
-
-    const detail = document.createElement('div');
-    detail.className = 'detail';
-    const who = document.createElement('span');
-    who.className = 'who';
-    who.textContent = options.username || options.domain;
-    detail.append(who, document.createTextNode(` — ${options.domain}`));
-
-    const actions = document.createElement('div');
-    actions.className = 'actions';
-
-    const confirm = document.createElement('button');
-    confirm.className = 'primary';
-    confirm.textContent = options.mode === 'update' ? t('savePromptUpdate') : t('savePromptSave');
-    confirm.addEventListener('click', () => {
-        dismissSavePrompt();
-        options.onConfirm();
+    const finish = (then: () => void) => () => { clearTimeout(timer); dismissSavePrompt(); then(); };
+    const confirm = finish(() => options.onConfirm({ label: label.value.trim(), username: username.value.trim() }));
+    onPress(save, confirm);
+    onPress(later, finish(options.onDismiss));
+    onPress(close, finish(options.onDismiss));
+    onPress(never, finish(options.onNever));
+    card.addEventListener('submit', event => event.preventDefault());
+    card.addEventListener('keydown', event => {
+        // Typing here must not trigger the page's own shortcuts.
+        event.stopPropagation();
+        if (!event.isTrusted) return;
+        if (event.key === 'Enter' && event.target instanceof HTMLInputElement) { event.preventDefault(); confirm(); }
+        if (event.key === 'Escape') finish(options.onDismiss)();
     });
 
-    const dismiss = document.createElement('button');
-    dismiss.className = 'secondary';
-    dismiss.textContent = t('savePromptDismiss');
-    dismiss.addEventListener('click', () => {
-        dismissSavePrompt();
-        options.onDismiss();
-    });
-
-    actions.append(confirm, dismiss);
-    toast.append(brand, title, detail, actions);
-    root.appendChild(toast);
+    card.append(head, labelBox, userBox, actions);
+    if (!update) card.appendChild(never);
+    root.appendChild(card);
     document.documentElement.appendChild(host);
 
-    confirm.focus();
-
-    // Auto-dismiss so a prompt the user ignores does not sit on the page for
-    // the rest of the session.
-    setTimeout(() => {
-        if (document.getElementById(HOST_ID) === host) {
-            dismissSavePrompt();
-            options.onDismiss();
-        }
-    }, 30_000);
+    // Gone after a while if ignored, but not while someone is editing it.
+    let timer: ReturnType<typeof setTimeout>;
+    const wait = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => { if (host.isConnected) finish(options.onDismiss)(); }, 45_000);
+    };
+    card.addEventListener('input', wait);
+    wait();
 }

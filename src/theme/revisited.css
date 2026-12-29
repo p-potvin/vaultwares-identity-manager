@@ -107,7 +107,98 @@
   100% { opacity: 0.85; transform: scale(0.98); }
 }
 
+/*
+ * Tokens the popup and the vault page are painted with. One name, two values:
+ * Console mode in the dark, Warm mode in the light. The light accents are the
+ * deeper shades the iPhone app already uses, because the console gold and
+ * signal colours are unreadable as text on a warm background.
+ */
+:root {
+  color-scheme: dark;
+  --vw-canvas: #0b0813;
+  --vw-surface: #13101c;
+  --vw-panel: #1b1629;
+  --vw-raised: #2A2340;
+  --vw-hover: rgba(237, 230, 255, 0.06);
+  --vw-selected: rgba(176, 124, 255, 0.18);
+  --vw-line: rgba(237, 230, 255, 0.10);
+  --vw-ink: #EDE6FF;
+  --vw-dim: rgba(237, 230, 255, 0.66);
+  --vw-accent: #D6A441;
+  --vw-accent-fill: #D6A441;
+  --vw-on-accent: #0b0813;
+  --vw-violet: #B07CFF;
+  --vw-online: #6BE675;
+  --vw-relay: #55D6FF;
+  --vw-warning: #F0B94B;
+  --vw-alert: #FF6B7A;
+  --vw-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --vw-canvas: #F5F1E8;
+  --vw-surface: #FCFAF5;
+  --vw-panel: #FFFFFF;
+  --vw-raised: #ECE5D8;
+  --vw-hover: rgba(22, 19, 32, 0.05);
+  --vw-selected: rgba(122, 79, 209, 0.14);
+  --vw-line: rgba(22, 19, 32, 0.12);
+  --vw-ink: #161320;
+  --vw-dim: rgba(22, 19, 32, 0.66);
+  --vw-accent: #8A6414;
+  --vw-accent-fill: #D6A441;
+  --vw-on-accent: #161320;
+  --vw-violet: #7A4FD1;
+  --vw-online: #2E8A38;
+  --vw-relay: #1C7FA3;
+  --vw-warning: #9A6A0C;
+  --vw-alert: #C2303F;
+  --vw-shadow: 0 16px 40px rgba(22, 19, 32, 0.18);
+}
+
+.vw-app { background: var(--vw-canvas); color: var(--vw-ink); }
+.vw-app ::selection { background: var(--vw-selected); }
+
+/* The screens that keep their own layout (identities, devices, settings). */
+.vw-app .vw-card { background: var(--vw-panel); border-color: var(--vw-line); border-radius: 18px; }
+
+.vw-focus:focus-visible, .vw-app button:focus-visible, .vw-app a:focus-visible {
+  outline: 2px solid var(--vw-violet);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vw-app *, .vw-app *::before, .vw-app *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+
 ::-webkit-scrollbar { width: 8px; height: 8px; }
-::-webkit-scrollbar-track { background: #000; }
-::-webkit-scrollbar-thumb { background: var(--vault-console-raised); border-radius: 4px; }
-::-webkit-scrollbar-thumb:hover { background: var(--vault-console-gold); }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--vw-line); border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: var(--vw-dim); }
+
+/* Slider: the browser's own track turns near-black in light theme. */
+.vw-range {
+  appearance: none;
+  height: 20px;
+  background: transparent;
+  cursor: pointer;
+}
+.vw-range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--vw-accent-fill) var(--at), var(--vw-raised) var(--at));
+}
+.vw-range::-webkit-slider-thumb {
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  margin-top: -7px;
+  border-radius: 50%;
+  background: var(--vw-accent-fill);
+}
+.vw-range::-moz-range-track { height: 4px; border-radius: 2px; background: var(--vw-raised); }
+.vw-range::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--vw-accent-fill); }
+.vw-range::-moz-range-thumb { width: 18px; height: 18px; border: 0; border-radius: 50%; background: var(--vw-accent-fill); }
+
+@keyframes vw-appear { from { opacity: 0; } }

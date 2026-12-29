@@ -68,11 +68,40 @@ Known remaining hole: if the tab is closed outright before answering, the prompt
 is gone — the pending save is deliberately discarded with the tab rather than
 resurfacing somewhere the user has no context for it.
 
+The page only gets the title, username and site of a pending save. The password
+stays in the background and never comes back to a page. A sign-in split over two
+pages is saved whole: the identifier typed first is noted for that tab for two
+minutes.
+
+## 2FA pages
+
+A page asking for a code (one box, or four to eight one-digit boxes) shows the
+current code of the matching login with a button to fill it. After a login is
+filled, its code is copied so it can be pasted on the next page (a setting).
+
+## Staying out of the way
+
+- One button, inside the field that is focused or hovered, opens the menu.
+- Typing, leaving the field or having nothing to offer closes the menu, so it
+  never sits on the next field or the button that signs in.
+- Nothing reopens after a fill, and an answer that arrives after the person has
+  started typing is dropped.
+- "Never for this website" silences saving, filling and suggestions there.
+
+## Who may ask the background for what
+
+Vault-wide messages are answered only when they come from the extension's own
+pages. A script in a web page gets what matches the address the browser reports
+for its tab, whatever address it asks about.
+
 ## Settings
 
 - `autoDetectEnabled` — turn detection off entirely.
 - `autoFillEnabled` — keep detection but stop offering the menu on focus.
 - `savePromptEnabled` — stop offering to save submitted logins.
+- `fieldIconEnabled` — the button inside fields.
+- `autoCopyTotp` — copy the 2FA code after a login is filled.
+- `excludedSites` — sites left alone.
 
 ## Verification
 

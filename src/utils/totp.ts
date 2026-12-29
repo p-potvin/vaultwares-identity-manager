@@ -71,3 +71,34 @@ export function parseTotpUri(uri: string): { secret: string; issuer?: string; la
 
     return { secret, issuer, label, digits, period, algorithm };
 }
+
+export interface TotpParams {
+    secret: string;
+    digits: number;
+    period: number;
+    algorithm: 'SHA1' | 'SHA256' | 'SHA512';
+}
+
+/**
+ * Reads whatever a site or another manager gave as "the 2FA secret": the bare
+ * base32 text (in any case, with spaces or dashes) or a whole `otpauth://`
+ * address. Null when neither yields a code.
+ */
+export function readTotp(input: string | undefined): TotpParams | null {
+    const text = (input ?? '').trim();
+    if (!text) return null;
+    try {
+        const parsed = /^otpauth:/i.test(text)
+            ? parseTotpUri(text)
+            : { secret: text, digits: 6, period: 30, algorithm: 'SHA1' as const };
+        const params: TotpParams = {
+            secret: parsed.secret.replace(/[\s-]/g, ''),
+            digits: parsed.digits || 6,
+            period: parsed.period || 30,
+            algorithm: parsed.algorithm,
+        };
+        return generateTotpCode(params.secret, params) && params.secret ? params : null;
+    } catch {
+        return null;
+    }
+}

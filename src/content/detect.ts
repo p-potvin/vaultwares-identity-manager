@@ -32,9 +32,11 @@ export type FieldRole =
     | 'cardHolder'
     | 'cvv'
     | 'expiry'
+    | 'expiryMonth'
+    | 'expiryYear'
     | 'unknown';
 
-export type FormKind = 'login' | 'signup' | 'changePassword' | 'payment' | 'none';
+export type FormKind = 'login' | 'signup' | 'changePassword' | 'payment' | 'code' | 'address' | 'none';
 
 export interface DetectedField {
     element: HTMLInputElement;
@@ -54,9 +56,38 @@ export interface DetectedForm {
 const FILLABLE_SELECTOR =
     'input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=reset]):not([type=checkbox]):not([type=radio]):not([type=file]):not([type=image]):not([type=range]):not([type=color]):not([type=search])';
 
+const CODE_HINTS = /one.?time|\botp|otp\b|totp|2fa|mfa|two.?factor|auth\w*.?code|verif\w*.?code|security.?code|code.?(de.?)?(verif|valid|s[eé]cur|auth)|passcode|pin.?code/;
+
+/**
+ * The box, or the first of the row of one-digit boxes, that takes a 2FA code.
+ * Sites use every input type for it, numbers included.
+ */
+export function isCodeField(input: HTMLInputElement): boolean {
+    const type = (input.type || '').toLowerCase();
+    if (!['text', 'tel', 'number', 'password', ''].includes(type)) return false;
+    const tokens = (input.getAttribute('autocomplete') ?? '').toLowerCase().split(/\s+/);
+    if (tokens.includes('one-time-code')) return true;
+    // A card's security code is asked for in the same words.
+    if (tokens.some(token => token.startsWith('cc-')) || /card|cvv|cvc|carte/.test(textHints(input))) return false;
+    if (type !== 'password' && CODE_HINTS.test(textHints(input))) return true;
+    return codeBoxes(input).length > 0;
+}
+
+/** The row of one-digit boxes this one belongs to, or nothing. */
+export function codeBoxes(input: HTMLInputElement): HTMLInputElement[] {
+    if (input.maxLength !== 1) return [];
+    // Each box is often wrapped, so the row may be a few levels up.
+    for (let node = input.parentElement, depth = 0; node && depth < 4; node = node.parentElement, depth++) {
+        const boxes = Array.from(node.querySelectorAll<HTMLInputElement>('input')).filter(other => other.maxLength === 1);
+        if (boxes.length > 8) return [];
+        if (boxes.length >= 4) return boxes;
+    }
+    return [];
+}
+
 export function isSearchOrNonAuthField(input: HTMLInputElement): boolean {
     const type = (input.type || '').toLowerCase();
-    if (type === 'search' || type === 'number' || type === 'date' || type === 'time' || type === 'datetime-local') {
+    if (type === 'search' || (type === 'number' && !isCodeField(input)) || type === 'date' || type === 'time' || type === 'datetime-local') {
         return true;
     }
     if (input.readOnly || input.disabled) return true;
@@ -188,8 +219,8 @@ const AUTOCOMPLETE_ROLES: Record<string, FieldRole> = {
     'cc-name': 'cardHolder',
     'cc-csc': 'cvv',
     'cc-exp': 'expiry',
-    'cc-exp-month': 'expiry',
-    'cc-exp-year': 'expiry',
+    'cc-exp-month': 'expiryMonth',
+    'cc-exp-year': 'expiryYear',
 };
 
 export function detectFieldRole(input: HTMLInputElement): DetectedField {
@@ -208,6 +239,8 @@ export function detectFieldRole(input: HTMLInputElement): DetectedField {
         return { element: input, role: AUTOCOMPLETE_ROLES[autocomplete], confidence: 100 };
     }
 
+    if (isCodeField(input)) return { element: input, role: 'totp', confidence: 80 };
+
     const hints = textHints(input);
     const type = input.type.toLowerCase();
 
@@ -225,7 +258,6 @@ export function detectFieldRole(input: HTMLInputElement): DetectedField {
     if (type === 'tel') return { element: input, role: 'phone', confidence: 85 };
 
     const rules: [RegExp, FieldRole][] = [
-        [/one.?time|otp|totp|2fa|mfa|auth.?code|verification.?code|security.?code/, 'totp'],
         [/first.?name|given.?name|prenom|prénom/, 'firstName'],
         [/last.?name|surname|family.?name|\bnom\b/, 'lastName'],
         [/full.?name|^name$|your.?name/, 'fullName'],
@@ -344,6 +376,11 @@ function classify(fields: DetectedField[]): { kind: FormKind; score: number } {
     if (hasCard) {
         return { kind: 'payment', score: 70 };
     }
+    // The second step of a sign-in, on a page of its own.
+    if (roles.has('totp')) return { kind: 'code', score: 80 };
+    if (['street', 'city', 'zipCode'].filter(role => roles.has(role as FieldRole)).length >= 2) {
+        return { kind: 'address', score: 50 };
+    }
     return { kind: 'none', score: 0 };
 }
 
@@ -419,6 +456,14 @@ function nativeValueSetter(input: HTMLInputElement): ((value: string) => void) |
     return undefined;
 }
 
+/** The value in the form this box takes: "2031" into a two-character year is "31". */
+function fitted(input: HTMLInputElement, role: FieldRole, value: string): string {
+    if (role === 'expiryYear' && (input.maxLength === 2 || /^(yy|aa)$/i.test(input.placeholder))) return value.slice(-2);
+    if (role === 'expiry' && (input.maxLength === 7 || /y{4}|a{4}/i.test(input.placeholder))) return value.replace(/\/(\d\d)$/, '/20$1');
+    if (role === 'expiry' && input.maxLength === 4) return value.replace('/', '');
+    return value;
+}
+
 export function fillField(input: HTMLInputElement, value: string): void {
     const setter = nativeValueSetter(input);
 
@@ -435,7 +480,7 @@ export function fillForm(form: DetectedForm, data: Partial<Record<FieldRole, str
     for (const field of form.fields) {
         const value = data[field.role];
         if (!value) continue;
-        fillField(field.element, value);
+        fillField(field.element, fitted(field.element, field.role, value));
         filled++;
     }
     return filled;

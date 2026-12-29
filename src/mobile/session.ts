@@ -120,6 +120,7 @@ export async function openVault(
         // no surface for them yet, so they are skipped rather than rendered
         // as an item type the list does not understand.
         if (encrypted.envelope?.itemType === 'identity') continue;
+        if (encrypted.envelope?.metadata?.trashedAt) continue;
         try {
             items.push(openEnvelope(encrypted, kemSecretKey, sigPublicKey));
         } catch (e) {

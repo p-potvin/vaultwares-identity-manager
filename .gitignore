@@ -7,6 +7,7 @@ release/
 .env.local
 .vw-test-build/
 .vw-test-build-live/
+.vw-*-build/
 
 # Recovery kits carry the account signing and KEM secret keys (encrypted under
 # the master key) and the master key itself wrapped under a PIN. A PIN is four

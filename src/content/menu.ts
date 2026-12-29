@@ -6,38 +6,32 @@
  * left vault labels readable by page scripts. A shadow root fixes both.
  */
 
-import { TOKENS, HOST_RESET, BASE_FONT_STYLE } from './tokens';
+import { TOKENS, el, openSurface } from './tokens';
 import { t } from '../i18n/strings';
 
 export interface MenuEntry {
     id: string;
     label: string;
     sublabel: string;
-    url?: string;
-    /** Shown as a chip; used for passkey entries. */
+    /** What else the entry brings, in words: "Passkey", "2FA code". */
     badge?: string;
     group?: string;
-    /** Kept visible while the user types into the field (e.g. "generate password"). */
-    pinned?: boolean;
+    /** Drawn in the mono face, for a generated password. */
+    secret?: boolean;
     onChoose: () => void;
 }
 
 export interface MenuOptions {
-    header: string;
     entries: MenuEntry[];
     emptyMessage?: string;
-    /** Non-actionable line under the header, e.g. a passkey availability hint. */
-    notice?: string;
     footerLabel?: string;
     onFooter?: () => void;
     anchor: HTMLElement;
     /**
-     * Narrow the entries to those matching what the user types into the
-     * anchor. Off for password fields: the value typed there is not a search.
+     * Narrow the entries to those matching what is typed into the anchor. Off
+     * for password fields: the value typed there is not a search.
      */
     filterOnInput?: boolean;
-    /** Shown instead of `emptyMessage` when typing filtered everything out. */
-    noFilterMatchesMessage?: string;
 }
 
 /** Case- and accent-insensitive "contains", so `jose` finds `José`. */
@@ -45,138 +39,40 @@ function fold(value: string | null | undefined): string {
     return (value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 }
 
-export function entryMatches(entry: Pick<MenuEntry, 'label' | 'sublabel' | 'pinned'>, query: string): boolean {
-    if (entry.pinned) return true;
+export function entryMatches(entry: Pick<MenuEntry, 'label' | 'sublabel'>, query: string): boolean {
     const q = fold(query.trim());
-    if (!q) return true;
-    return fold(entry.label).includes(q) || fold(entry.sublabel).includes(q);
+    return !q || fold(entry.label).includes(q) || fold(entry.sublabel).includes(q);
 }
 
 const HOST_ID = 'vw-inline-menu';
 
-function styleSheet(): string {
-    return `
-        ${BASE_FONT_STYLE}
-        .menu {
-            position: fixed;
-            pointer-events: auto;
-            min-width: 280px;
-            max-width: 380px;
-            max-height: 320px;
-            overflow-y: auto;
-            overflow-x: hidden;
-            box-sizing: border-box;
-            background: ${TOKENS.consoleSurface};
-            border: 1px solid ${TOKENS.consoleBorderSubtle};
-            border-radius: ${TOKENS.radiusMd};
-            box-shadow: ${TOKENS.shadowMenu};
-            padding: 6px;
-            color: ${TOKENS.consoleText};
-        }
-        .header {
-            padding: 6px 10px 8px;
-            font-size: 11px;
-            font-weight: 600;
-            text-transform: uppercase;
-            letter-spacing: 0.5px;
-            color: ${TOKENS.gold};
-        }
-        .group {
-            padding: 6px 10px 2px;
-            font-size: 10px;
-            font-weight: 600;
-            text-transform: uppercase;
-            letter-spacing: 0.5px;
-            color: rgba(214, 164, 65, 0.7);
-        }
-        .entry {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            width: 100%;
-            text-align: left;
-            padding: 9px 10px;
-            border-radius: ${TOKENS.radiusSm};
-            box-sizing: border-box;
-        }
-        .entry:hover, .entry[data-active="true"] { background: ${TOKENS.consoleRaised}; }
-        .icon {
-            width: 28px; height: 28px; flex-shrink: 0;
-            border-radius: 6px;
-            background: ${TOKENS.consoleRaised};
-            display: flex; align-items: center; justify-content: center;
-            font-size: 12px; font-weight: 700; color: ${TOKENS.gold};
-        }
-        .entry[data-active="true"] .icon { background: ${TOKENS.consoleElevated}; }
-        .text {
-            flex: 1;
-            min-width: 0;
-            display: flex;
-            flex-direction: column;
-            gap: 1px;
-        }
-        .label {
-            font-size: 13px; font-weight: 500; color: ${TOKENS.consoleTextStrong};
-            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-            display: block;
-        }
-        .sublabel {
-            font-size: 11px; color: ${TOKENS.consoleTextSecondary};
-            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-            display: block;
-        }
-        .url {
-            font-size: 10px; color: ${TOKENS.consoleTextMuted};
-            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-            display: block;
-        }
-        .badge {
-            flex-shrink: 0;
-            font-size: 9px;
-            font-weight: 600;
-            letter-spacing: 0.4px;
-            text-transform: uppercase;
-            color: ${TOKENS.violet};
-            border: 1px solid ${TOKENS.violet}55;
-            border-radius: 999px;
-            padding: 2px 7px;
-        }
-        .empty {
-            padding: 10px 12px;
-            font-size: 12px;
-            text-align: center;
-            color: ${TOKENS.consoleTextMuted};
-        }
-        .notice {
-            display: flex; align-items: center; gap: 7px;
-            margin: 0 4px 4px;
-            padding: 7px 8px;
-            border-radius: ${TOKENS.radiusSm};
-            background: ${TOKENS.consoleBg};
-            border: 1px solid ${TOKENS.consoleBorderSubtle};
-            font-size: 11px;
-            color: ${TOKENS.consoleTextSecondary};
-        }
-        .notice .mark {
-            width: 6px; height: 6px; border-radius: 50%;
-            background: ${TOKENS.violet}; flex-shrink: 0;
-        }
-        .footer {
-            display: flex; align-items: center; gap: 10px;
-            width: 100%;
-            padding: 9px 10px;
-            margin-top: 4px;
-            border-top: 1px solid ${TOKENS.consoleBorderSubtle};
-            border-radius: ${TOKENS.radiusSm};
-            font-size: 13px; font-weight: 500;
-            color: ${TOKENS.gold};
-        }
-        .footer:hover, .footer[data-active="true"] { background: ${TOKENS.consoleRaised}; }
-        .footer .icon { color: ${TOKENS.gold}; font-size: 16px; }
-    `;
-}
+const CSS = `
+    .menu {
+        position: fixed; pointer-events: auto; min-width: 260px; max-width: 380px; max-height: 300px;
+        overflow: hidden auto; padding: 6px;
+        background: ${TOKENS.panel}; color: ${TOKENS.ink};
+        border: 1px solid ${TOKENS.line}; border-radius: ${TOKENS.radiusMd}; box-shadow: ${TOKENS.shadow};
+    }
+    .group { padding: 8px 10px 4px; font-size: 12px; color: ${TOKENS.dim}; }
+    .entry { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 7px 10px; border-radius: ${TOKENS.radiusSm}; text-align: left; }
+    .entry:hover, .entry[data-active="true"] { background: ${TOKENS.raised}; }
+    .icon {
+        width: 32px; height: 32px; flex-shrink: 0; border-radius: 10px; background: ${TOKENS.raised};
+        display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 600; color: ${TOKENS.violet};
+    }
+    .entry:hover .icon, .entry[data-active="true"] .icon { background: ${TOKENS.panel}; }
+    .text { flex: 1; min-width: 0; }
+    .label, .sublabel { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .label { font-size: 14px; line-height: 19px; }
+    .sublabel { font-size: 12px; line-height: 17px; color: ${TOKENS.dim}; }
+    .secret { font-family: ${TOKENS.fontMono}; }
+    .badge { flex-shrink: 0; max-width: 96px; font-size: 12px; line-height: 15px; color: ${TOKENS.dim}; text-align: right; }
+    .empty { padding: 12px; font-size: 13px; line-height: 1.45; text-align: center; color: ${TOKENS.dim}; }
+    .footer { display: block; width: 100%; padding: 10px; margin-top: 4px; border-radius: ${TOKENS.radiusSm}; font-size: 13px; text-align: left; color: ${TOKENS.accent}; }
+    .footer:hover, .footer[data-active="true"] { background: ${TOKENS.raised}; }
+`;
 
-let activeMenu: { host: HTMLElement; anchor: HTMLElement; dispose: () => void } | null = null;
+let activeMenu: { anchor: HTMLElement; dispose: () => void } | null = null;
 
 export function closeMenu(): void {
     activeMenu?.dispose();
@@ -187,291 +83,150 @@ export function isMenuOpen(): boolean {
     return activeMenu !== null;
 }
 
-/**
- * Whether the field the menu belongs to is still on the page and visible.
- *
- * The rescan used to close the menu whenever `document.activeElement` was not
- * an input. On a framework-driven page a re-render moves focus for a tick, so
- * the menu vanished a fraction of a second after opening. What actually matters
- * is whether the anchor still exists.
- */
+/** Whether the field the menu belongs to is still on the page and visible. */
 export function isAnchorAlive(): boolean {
     const anchor = activeMenu?.anchor;
-    if (!anchor) return false;
-    if (!anchor.isConnected) return false;
-    return anchor.getClientRects().length > 0;
+    return !!anchor?.isConnected && anchor.getClientRects().length > 0;
 }
 
 /**
- * Positions the menu under the anchor, flipping above it when the field sits
- * near the bottom of the viewport.
- *
- * Viewport coordinates with `position: fixed`, not document coordinates with
- * `scrollX/scrollY`. When the page scrolls inside a sub-container rather than
- * the window — the normal case in an app shell — `window.scrollY` stays 0 while
- * the field's on-screen position changes, and a document-positioned menu drifts
- * away from the field it belongs to. `getBoundingClientRect` is already
- * viewport-relative, so this also drops the conversion entirely.
+ * Under the field, or above it near the bottom of the window. Viewport
+ * coordinates: a page that scrolls inside a container keeps `scrollY` at 0
+ * while the field moves.
  */
 function position(menu: HTMLElement, anchor: HTMLElement): void {
     const rect = anchor.getBoundingClientRect();
-    const menuHeight = menu.offsetHeight || 200;
-    const spaceBelow = window.innerHeight - rect.bottom;
-
-    const top = spaceBelow < menuHeight && rect.top > menuHeight
-        ? rect.top - menuHeight - 4
-        : rect.bottom + 4;
-
-    menu.style.top = `${top}px`;
-    menu.style.left = `${rect.left}px`;
-    menu.style.minWidth = `${Math.max(rect.width, 280)}px`;
+    const height = menu.offsetHeight || 200;
+    const above = window.innerHeight - rect.bottom < height + 8 && rect.top > height + 8;
+    menu.style.minWidth = `${Math.min(Math.max(rect.width, 260), 380)}px`;
+    menu.style.top = `${above ? rect.top - height - 4 : rect.bottom + 4}px`;
+    menu.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - menu.offsetWidth - 8))}px`;
 }
 
 export function showMenu(options: MenuOptions): void {
     closeMenu();
-
-    const host = document.createElement('div');
-    host.id = HOST_ID;
-    // The host is a zero-size anchor for a fixed-positioned menu; it must not
-    // intercept pointer events meant for the page underneath.
-    host.setAttribute('style', `${HOST_RESET} top: 0; left: 0; pointer-events: none;`);
-    const root = host.attachShadow({ mode: 'closed' });
-
-    const style = document.createElement('style');
-    style.textContent = styleSheet();
-    root.appendChild(style);
-
-    const menu = document.createElement('div');
-    menu.className = 'menu';
+    const { anchor } = options;
+    const { host, root } = openSurface(HOST_ID, CSS);
+    const menu = el('div', 'menu');
     menu.setAttribute('role', 'listbox');
+    // The field keeps the focus, so typing and choosing never fight over it.
+    menu.addEventListener('mousedown', event => event.preventDefault());
     root.appendChild(menu);
-
-    const header = document.createElement('div');
-    header.className = 'header';
-    header.textContent = options.header;
-    menu.appendChild(header);
-
-    if (options.notice) {
-        const notice = document.createElement('div');
-        notice.className = 'notice';
-        const mark = document.createElement('span');
-        mark.className = 'mark';
-        notice.append(mark, document.createTextNode(options.notice));
-        menu.appendChild(notice);
-    }
-
-    const actionable: HTMLElement[] = [];
-    // Entries live in their own container so typing can re-render them
-    // without rebuilding the header, notice and footer.
-    const list = document.createElement('div');
+    const list = el('div');
     menu.appendChild(list);
 
-    const renderEntries = (query: string) => {
+    let rows: { element: HTMLElement; run: () => void }[] = [];
+    const addRow = (element: HTMLElement, action: () => void): void => {
+        const run = () => { closeMenu(); action(); };
+        // Only real presses: a page can aim its own events at our host.
+        element.addEventListener('click', event => { if (event.isTrusted) run(); });
+        rows.push({ element, run });
+    };
+
+    const render = (query: string): number => {
         list.replaceChildren();
-        actionable.length = 0;
-
+        rows = [];
         const visible = options.entries.filter(entry => entryMatches(entry, query));
-        if (visible.length === 0) {
-            const empty = document.createElement('div');
-            empty.className = 'empty';
-            empty.textContent = options.entries.length > 0 && query.trim()
-                ? (options.noFilterMatchesMessage ?? options.emptyMessage ?? t('menuNoMatches'))
-                : (options.emptyMessage ?? t('menuNoMatches'));
-            list.appendChild(empty);
-        }
-
-        let lastGroup: string | undefined;
+        if (options.entries.length === 0 && options.emptyMessage) list.appendChild(el('div', 'empty', options.emptyMessage));
+        let group: string | undefined;
         for (const entry of visible) {
-            if (entry.group && entry.group !== lastGroup) {
-                const group = document.createElement('div');
-                group.className = 'group';
-                group.textContent = entry.group;
-                list.appendChild(group);
-            }
-            lastGroup = entry.group;
-
-            const button = document.createElement('button');
-            button.className = 'entry';
-            button.setAttribute('role', 'option');
-
-            const icon = document.createElement('span');
-            icon.className = 'icon';
-            icon.textContent = (entry.label || 'V').trim()[0]?.toUpperCase() ?? 'V';
-
-            const text = document.createElement('span');
-            text.className = 'text';
-            const label = document.createElement('span');
-            label.className = 'label';
-            label.textContent = entry.label;
-            const sublabel = document.createElement('span');
-            sublabel.className = 'sublabel';
-            sublabel.textContent = entry.sublabel;
-            text.append(label, sublabel);
-
-            if (entry.url) {
-                const url = document.createElement('span');
-                url.className = 'url';
-                url.textContent = entry.url;
-                text.appendChild(url);
-            }
-
-            button.append(icon, text);
-
-            if (entry.badge) {
-                const badge = document.createElement('span');
-                badge.className = 'badge';
-                badge.textContent = entry.badge;
-                button.appendChild(badge);
-            }
-
-            button.addEventListener('click', () => {
-                closeMenu();
-                entry.onChoose();
-            });
-            list.appendChild(button);
-            actionable.push(button);
+            if (entry.group && entry.group !== group) list.appendChild(el('div', 'group', entry.group));
+            group = entry.group;
+            const row = el('button', 'entry');
+            row.type = 'button';
+            row.setAttribute('role', 'option');
+            const text = el('span', 'text');
+            text.append(el('span', 'label', entry.label), el('span', entry.secret ? 'sublabel secret' : 'sublabel', entry.sublabel));
+            row.append(el('span', 'icon', entry.secret ? '✱' : (entry.label.trim()[0] ?? 'V').toUpperCase()), text);
+            if (entry.badge) row.appendChild(el('span', 'badge', entry.badge));
+            addRow(row, entry.onChoose);
+            list.appendChild(row);
         }
-        if (footerButton) actionable.push(footerButton);
+        if (options.footerLabel && options.onFooter) {
+            const footer = el('button', 'footer', options.footerLabel);
+            footer.type = 'button';
+            addRow(footer, options.onFooter);
+            list.appendChild(footer);
+        }
+        return visible.length;
     };
-
-    let footerButton: HTMLButtonElement | null = null;
-    if (options.footerLabel && options.onFooter) {
-        const footer = document.createElement('button');
-        footer.className = 'footer';
-        const icon = document.createElement('span');
-        icon.className = 'icon';
-        icon.textContent = '+';
-        const label = document.createElement('span');
-        label.textContent = options.footerLabel;
-        footer.append(icon, label);
-        footer.addEventListener('click', () => {
-            closeMenu();
-            options.onFooter?.();
-        });
-        footerButton = footer;
-    }
-
-    // Opening with the whole list: a value already in the field (prefilled by
-    // the site or the browser) is not something the user typed as a search.
-    renderEntries('');
-    if (footerButton) menu.appendChild(footerButton);
-
+    // Opens with the whole list: a value the browser prefilled is not a search.
+    render('');
     document.documentElement.appendChild(host);
-    position(menu, options.anchor);
 
     /*
-     * Re-anchor once the menu's own box settles.
-     *
-     * The flip-above branch subtracts the menu height from the field's top, so
-     * a height measured before layout has settled places the menu visibly
-     * wrong. That happens routinely: the first measurement can be taken with a
-     * fallback font still in play, and the box shrinks when the real metrics
-     * arrive. A ResizeObserver catches any such reflow; the timeout covers the
-     * case where the box never changes size but the first read was early.
+     * The menu is re-placed when its own box settles (a fallback font swaps
+     * out) and when the field moves without any event to say so (a banner or a
+     * validation message appears above it).
      */
-    const resizeObserver = new ResizeObserver(() => position(menu, options.anchor));
-    resizeObserver.observe(menu);
-    const settleTimer = setTimeout(() => position(menu, options.anchor), 0);
+    const place = () => position(menu, anchor);
+    place();
+    const resize = new ResizeObserver(place);
+    resize.observe(menu);
+    const drift = setInterval(place, 250);
 
-    /*
-     * The field can also move without any scroll or resize event: an image
-     * finishes loading, a banner appears, a validation message expands above
-     * the form. Nothing notifies us, and the menu would sit where the field
-     * used to be. A cheap poll re-anchors it — one getBoundingClientRect every
-     * quarter second, only while the menu is open.
-     */
-    let lastAnchorTop = options.anchor.getBoundingClientRect().top;
-    let lastMenuHeight = menu.getBoundingClientRect().height;
-
-    const driftTimer = setInterval(() => {
-        const top = options.anchor.getBoundingClientRect().top;
-        // Height matters as much as position: when the menu opens above the
-        // field, its top is the field's top minus its own height, so a box that
-        // settles to a different height after the first measurement leaves the
-        // menu floating away from the field.
-        const height = menu.getBoundingClientRect().height;
-
-        if (Math.abs(top - lastAnchorTop) < 0.5 && Math.abs(height - lastMenuHeight) < 0.5) return;
-        lastAnchorTop = top;
-        lastMenuHeight = height;
-        position(menu, options.anchor);
-    }, 250);
-
-    /* ------------------------------------------------------- interaction */
-
-    let activeIndex = -1;
+    let active = -1;
     const setActive = (index: number) => {
-        actionable.forEach(el => el.removeAttribute('data-active'));
-        activeIndex = index;
-        if (index >= 0 && index < actionable.length) {
-            actionable[index].setAttribute('data-active', 'true');
-            actionable[index].scrollIntoView({ block: 'nearest' });
-        }
+        rows[active]?.element.removeAttribute('data-active');
+        active = index;
+        rows[active]?.element.setAttribute('data-active', 'true');
+        rows[active]?.element.scrollIntoView({ block: 'nearest' });
     };
 
-    // Keys are handled on the anchor so the user never leaves the field:
-    // arrows move the highlight, Enter picks, Escape dismisses. Everything
-    // else falls through to the page so normal typing still works.
     const onKeyDown = (event: KeyboardEvent) => {
-        if (actionable.length === 0 && event.key !== 'Escape') return;
-        switch (event.key) {
-            case 'ArrowDown':
-                event.preventDefault();
-                setActive((activeIndex + 1) % actionable.length);
-                break;
-            case 'ArrowUp':
-                event.preventDefault();
-                setActive(activeIndex <= 0 ? actionable.length - 1 : activeIndex - 1);
-                break;
-            case 'Enter':
-                if (activeIndex >= 0) {
-                    event.preventDefault();
-                    actionable[activeIndex].click();
-                }
-                break;
-            case 'Escape':
-                event.preventDefault();
-                closeMenu();
-                break;
-            case 'Tab':
-                closeMenu();
-                break;
+        if (!event.isTrusted) return;
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            event.stopPropagation();
+            const step = event.key === 'ArrowDown' ? 1 : -1;
+            setActive(active < 0 ? (step > 0 ? 0 : rows.length - 1) : (active + step + rows.length) % rows.length);
+        } else if (event.key === 'Enter') {
+            // Only a highlighted row takes Enter; otherwise it submits the form.
+            if (active >= 0) { event.preventDefault(); event.stopPropagation(); rows[active].run(); } else closeMenu();
+        } else if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            closeMenu();
+        } else if (event.key === 'Tab') {
+            closeMenu();
         }
     };
 
-    const onDocumentPointerDown = (event: Event) => {
-        const target = event.target as Node;
-        if (target === host || host.contains(target) || target === options.anchor) return;
-        closeMenu();
-    };
-
-    const reposition = () => position(menu, options.anchor);
-
-    const anchorInput = options.anchor as HTMLInputElement;
+    // Typing means the person is not picking from the list. The menu stays only
+    // while it narrows to something not typed out already; otherwise it would
+    // sit on top of the next field and the button that signs in.
     const onInput = () => {
-        if (!options.filterOnInput) return;
-        renderEntries(anchorInput.value ?? '');
-        setActive(-1);
+        const value = (anchor as HTMLInputElement).value ?? '';
+        const typedOut = options.entries.some(entry => fold(entry.sublabel) === fold(value.trim()) || fold(entry.label) === fold(value.trim()));
+        if (!options.filterOnInput || typedOut || render(value) === 0) { closeMenu(); return; }
+        active = -1;
+        place();
     };
 
-    options.anchor.addEventListener('keydown', onKeyDown, true);
-    options.anchor.addEventListener('input', onInput);
-    document.addEventListener('pointerdown', onDocumentPointerDown, true);
-    window.addEventListener('scroll', reposition, true);
-    window.addEventListener('resize', reposition);
+    const onPointerDown = (event: Event) => {
+        if (event.target !== host && event.target !== anchor) closeMenu();
+    };
+    // A framework re-render can drop the focus for a moment, so look again.
+    const onBlur = () => { setTimeout(() => { if (activeMenu?.anchor === anchor && (anchor.getRootNode() as Document | ShadowRoot).activeElement !== anchor) closeMenu(); }, 200); };
+
+    anchor.addEventListener('keydown', onKeyDown, true);
+    anchor.addEventListener('input', onInput);
+    anchor.addEventListener('blur', onBlur);
+    document.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('scroll', place, true);
+    window.addEventListener('resize', place);
 
     activeMenu = {
-        host,
-        anchor: options.anchor,
+        anchor,
         dispose: () => {
-            options.anchor.removeEventListener('keydown', onKeyDown, true);
-            options.anchor.removeEventListener('input', onInput);
-            document.removeEventListener('pointerdown', onDocumentPointerDown, true);
-            window.removeEventListener('scroll', reposition, true);
-            window.removeEventListener('resize', reposition);
-            resizeObserver.disconnect();
-            clearTimeout(settleTimer);
-            clearInterval(driftTimer);
+            anchor.removeEventListener('keydown', onKeyDown, true);
+            anchor.removeEventListener('input', onInput);
+            anchor.removeEventListener('blur', onBlur);
+            document.removeEventListener('pointerdown', onPointerDown, true);
+            window.removeEventListener('scroll', place, true);
+            window.removeEventListener('resize', place);
+            resize.disconnect();
+            clearInterval(drift);
             host.remove();
         },
     };

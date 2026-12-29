@@ -10,7 +10,7 @@
  * extension's own UI and this prompt waits for the unlock.
  */
 
-import { TOKENS, HOST_RESET, BASE_FONT_STYLE } from '../content/tokens';
+import { TOKENS, HOST_RESET, baseStyle, mark } from '../content/tokens';
 import { t } from '../i18n/strings';
 import type { CeremonySummary } from './types';
 
@@ -41,7 +41,7 @@ const HOST_ID = 'vw-passkey-consent';
 
 function styleSheet(): string {
     return `
-        ${BASE_FONT_STYLE}
+        ${baseStyle()}
         /*
          * Anchored top-right rather than centred. A centred modal covers the
          * part of the page the user is trying to read — often the very sign-in
@@ -60,12 +60,12 @@ function styleSheet(): string {
         .card {
             width: 100%;
             max-width: 380px;
-            background: ${TOKENS.consoleSurface};
-            border: 1px solid ${TOKENS.consoleBorderSubtle};
+            background: ${TOKENS.panel};
+            border: 1px solid ${TOKENS.line};
             border-radius: ${TOKENS.radiusLg};
-            box-shadow: ${TOKENS.shadowOverlay};
+            box-shadow: ${TOKENS.shadow};
             padding: 20px;
-            color: ${TOKENS.consoleTextStrong};
+            color: ${TOKENS.ink};
         }
         /* Narrow viewports have no room at the side; centre horizontally. */
         @media (max-width: 520px) {
@@ -77,22 +77,14 @@ function styleSheet(): string {
             gap: 8px;
             font-size: 11px;
             font-weight: 600;
-            letter-spacing: 0.5px;
-            text-transform: uppercase;
-            color: ${TOKENS.gold};
+            color: ${TOKENS.accent};
             margin-bottom: 12px;
-        }
-        .brand .dot {
-            width: 8px;
-            height: 8px;
-            border-radius: 50%;
-            background: ${TOKENS.gold};
         }
         h1 { font-size: 17px; font-weight: 600; line-height: 1.3; margin-bottom: 6px; }
         p.body {
             font-size: 13px;
             line-height: 1.5;
-            color: ${TOKENS.consoleTextSecondary};
+            color: ${TOKENS.dim};
             margin-bottom: 14px;
         }
         .rp {
@@ -100,8 +92,8 @@ function styleSheet(): string {
             font-family: ${TOKENS.fontMono};
             font-size: 12px;
             color: ${TOKENS.violet};
-            background: ${TOKENS.consoleBg};
-            border: 1px solid ${TOKENS.consoleBorderSubtle};
+            background: ${TOKENS.surface};
+            border: 1px solid ${TOKENS.line};
             border-radius: ${TOKENS.radiusSm};
             padding: 8px 10px;
             margin-bottom: 14px;
@@ -109,11 +101,9 @@ function styleSheet(): string {
         }
         .accounts { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
         .account-label {
-            font-size: 10px;
+            font-size: 12px;
             font-weight: 600;
-            letter-spacing: 0.5px;
-            text-transform: uppercase;
-            color: ${TOKENS.consoleTextMuted};
+            color: ${TOKENS.dim};
         }
         /*
          * On a sign-in the account row IS the action — picking the passkey and
@@ -128,20 +118,20 @@ function styleSheet(): string {
             text-align: left;
             padding: 12px;
             border-radius: ${TOKENS.radiusMd};
-            border: 1px solid ${TOKENS.gold}66;
-            background: ${TOKENS.consoleRaised};
+            border: 1px solid ${TOKENS.accent};
+            background: ${TOKENS.surface};
             transition: background 0.12s, border-color 0.12s;
         }
         .account:hover, .account[aria-selected="true"] {
-            background: ${TOKENS.consoleElevated};
-            border-color: ${TOKENS.gold};
+            background: ${TOKENS.raised};
+            border-color: ${TOKENS.accent};
         }
         .account .avatar {
             width: 34px; height: 34px; flex-shrink: 0;
             border-radius: 8px;
-            background: ${TOKENS.consoleActive};
+            background: ${TOKENS.raised};
             display: flex; align-items: center; justify-content: center;
-            font-size: 14px; font-weight: 700; color: ${TOKENS.gold};
+            font-size: 14px; font-weight: 700; color: ${TOKENS.accent};
         }
         .account .who {
             min-width: 0;
@@ -155,29 +145,29 @@ function styleSheet(): string {
             white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
         }
         .account .sub {
-            font-size: 12px; line-height: 1.2; color: ${TOKENS.consoleTextSecondary};
+            font-size: 12px; line-height: 1.2; color: ${TOKENS.dim};
             white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
         }
         .account .go {
             margin-left: auto;
             flex-shrink: 0;
-            color: ${TOKENS.gold};
+            color: ${TOKENS.accent};
             font-size: 16px;
         }
         /* Read-only account display shown during registration. */
         .account.static {
-            border-color: ${TOKENS.consoleBorderSubtle};
+            border-color: ${TOKENS.line};
             cursor: default;
         }
         .account.static:hover {
-            background: ${TOKENS.consoleRaised};
-            border-color: ${TOKENS.consoleBorderSubtle};
+            background: ${TOKENS.surface};
+            border-color: ${TOKENS.line};
         }
         .empty {
             font-size: 12px;
-            color: ${TOKENS.signalAlert};
+            color: ${TOKENS.alert};
             padding: 10px;
-            border: 1px solid ${TOKENS.consoleBorderSubtle};
+            border: 1px solid ${TOKENS.line};
             border-radius: ${TOKENS.radiusSm};
             margin-bottom: 14px;
         }
@@ -186,8 +176,8 @@ function styleSheet(): string {
             width: 100%;
             padding: 11px 14px;
             border-radius: ${TOKENS.radiusMd};
-            background: ${TOKENS.gold};
-            color: ${TOKENS.consoleBg};
+            background: ${TOKENS.accentFill};
+            color: ${TOKENS.onAccent};
             font-size: 14px;
             font-weight: 600;
         }
@@ -196,14 +186,14 @@ function styleSheet(): string {
             width: 100%;
             padding: 9px 14px;
             border-radius: ${TOKENS.radiusMd};
-            border: 1px solid ${TOKENS.consoleBorderSubtle};
-            color: ${TOKENS.consoleTextSecondary};
+            border: 1px solid ${TOKENS.line};
+            color: ${TOKENS.dim};
             font-size: 13px;
         }
-        .secondary:hover { background: ${TOKENS.consoleRaised}; color: ${TOKENS.consoleTextStrong}; }
+        .secondary:hover { background: ${TOKENS.surface}; color: ${TOKENS.ink}; }
         .waiting {
             font-size: 12px;
-            color: ${TOKENS.consoleTextMuted};
+            color: ${TOKENS.dim};
             text-align: center;
             padding-top: 4px;
         }
@@ -276,9 +266,7 @@ export function requestConsent(request: ConsentRequest): Promise<ConsentDecision
 
             const brand = document.createElement('div');
             brand.className = 'brand';
-            const dot = document.createElement('span');
-            dot.className = 'dot';
-            brand.append(dot, document.createTextNode('VaultWares'));
+            brand.append(mark(20), document.createTextNode('VaultWares'));
             card.appendChild(brand);
 
             const title = document.createElement('h1');

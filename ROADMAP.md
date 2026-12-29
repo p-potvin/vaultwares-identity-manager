@@ -17,7 +17,7 @@ A privacy-first identity vault that lets users:
 
 **Not intended for:** impersonation, KYC bypass, forged identity documents, reference-image cloning, or evasive abuse automation.
 
-## Current State (v2.1)
+## Current State (v2.2)
 
 - Browser extension (Chrome + Firefox 128+ MV3) with PQC crypto, vault UI, popup, content script, onboarding
 - **Mobile vault (PWA)**, served by nginx at `warden.vaultwares.ca` — same origin
@@ -61,6 +61,7 @@ A privacy-first identity vault that lets users:
 - [x] Toolbar badge with per-tab match count
 - [x] Manual identity creation and editing (no generation endpoint required)
 - [x] WebAuthn authenticator: `navigator.credentials` interception, ES256 keygen, CBOR attestation, DER assertion signing, in-page consent, browser fallback
+- [x] Everyday parity with Proton Pass in the extension (v2.2.0): one shared interface for popup and vault page, notes, custom fields, folders, trash, password history and check, 2FA page prompt, field button; what is still missing is listed in `docs/extension-audit-2026-11.md`
 - [x] Field detection rewrite: shadow-DOM traversal, MutationObserver rescan for SPA forms, per-form scoping, keyboard navigation, save-login prompt
 
 ### Phase 2 — Integration

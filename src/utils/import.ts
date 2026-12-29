@@ -10,8 +10,10 @@
  * not something you can undo.
  */
 
-import type { ItemType, LoginItem, CardItem, AddressItem, TotpItem, PasskeyItem, VaultItemData, VaultItemMetadata } from '../types';
+import type { ItemType, LoginItem, CardItem, AddressItem, CustomField, NoteItem, TotpItem, PasskeyItem, VaultItem, VaultItemData, VaultItemMetadata } from '../types';
 import { getHost, normalizeStoredUrl } from './domain';
+import { kindOf, noteText } from './items';
+import { readTotp } from './totp';
 import { base64urlToBytes, bytesToBase64url, COSE_ALG_ES256 } from '../webauthn/encoding';
 
 export type ImportSource = 'proton' | 'bitwarden' | 'chrome' | 'lastpass' | 'onepassword' | 'csv';
@@ -446,6 +448,9 @@ function splitIdentifier(value: string): { email: string; username: string } {
 function loginCandidate(fields: {
     name?: string;
     url?: string;
+    /** Other sites the same account signs in to. */
+    urls?: string[];
+    customFields?: CustomField[];
     identifier?: string;
     email?: string;
     username?: string;
@@ -472,6 +477,9 @@ function loginCandidate(fields: {
         notes: fields.notes || undefined,
         totpSecret: normalizeTotpSecret(fields.totp),
     };
+    const others = [...new Set((fields.urls ?? []).map(normalizeStoredUrl))].filter(other => other && other !== url);
+    if (others.length > 0) data.urls = others;
+    if (fields.customFields?.length) data.customFields = fields.customFields;
 
     return {
         itemType: 'login',
@@ -491,12 +499,12 @@ function normalizeTotpSecret(value?: string): string | undefined {
     if (!trimmed) return undefined;
 
     if (trimmed.toLowerCase().startsWith('otpauth://')) {
-        try {
-            const secret = new URL(trimmed).searchParams.get('secret');
-            return secret ? secret.toUpperCase() : undefined;
-        } catch {
-            return undefined;
-        }
+        const read = readTotp(trimmed);
+        if (!read) return undefined;
+        // Codes that are not the usual six digits every thirty seconds need the
+        // rest of the address too, or every code would be wrong.
+        const usual = read.digits === 6 && read.period === 30 && read.algorithm === 'SHA1';
+        return usual ? read.secret.toUpperCase() : trimmed;
     }
     return trimmed.replace(/\s/g, '').toUpperCase();
 }
@@ -588,7 +596,7 @@ export function parseProtonJson(text: string): ParsedImport {
                 ? data.content
                 : {};
             const name = data?.metadata?.name ?? '';
-            let note = data?.metadata?.note ?? '';
+            const note = data?.metadata?.note ?? '';
             const favorite = Boolean(item.pinned);
 
             // state 0 is deleted, state 2 is Proton's trash.
@@ -598,21 +606,20 @@ export function parseProtonJson(text: string): ParsedImport {
             }
 
             let totpUri = content.totpUri ?? '';
-            if (Array.isArray(data?.extraFields)) {
-                const extraLines: string[] = [];
-                for (const ef of data.extraFields) {
-                    if (!ef || typeof ef !== 'object') continue;
-                    const efVal = ef.value ?? ef.data?.totpUri ?? ef.data?.content ?? '';
-                    if (ef.type === 'totp' && efVal && !totpUri) {
-                        totpUri = String(efVal);
-                    } else if (efVal) {
-                        const label = ef.fieldName || ef.name || 'Custom';
-                        extraLines.push(`${label}: ${efVal}`);
-                    }
+            const customFields: CustomField[] = [];
+            for (const ef of Array.isArray(data?.extraFields) ? data.extraFields : []) {
+                if (!ef || typeof ef !== 'object') continue;
+                const value = String(ef.value ?? ef.data?.totpUri ?? ef.data?.content ?? '');
+                if (!value) continue;
+                if (ef.type === 'totp' && !totpUri && data?.type === 'login') {
+                    totpUri = value;
+                    continue;
                 }
-                if (extraLines.length > 0) {
-                    note = [note, ...extraLines].filter(Boolean).join('\n');
-                }
+                customFields.push({
+                    name: ef.fieldName || ef.name || '',
+                    value,
+                    type: ef.type === 'totp' ? 'totp' : ef.type === 'hidden' ? 'hidden' : 'text',
+                });
             }
 
             // Extract any WebAuthn passkeys attached to the item.
@@ -650,7 +657,7 @@ export function parseProtonJson(text: string): ParsedImport {
                     // If the login item was only a container for a passkey (no password,
                     // no username/email, no TOTP, no note), don't emit an empty login row.
                     const hasLoginFields = Boolean(
-                        content.itemEmail || content.itemUsername || content.password || totpUri || note
+                        content.itemEmail || content.itemUsername || content.password || totpUri || note || customFields.length > 0
                     );
                     if (!hasLoginFields && Array.isArray(content.passkeys) && content.passkeys.length > 0) {
                         break;
@@ -659,6 +666,8 @@ export function parseProtonJson(text: string): ParsedImport {
                     result.candidates.push(loginCandidate({
                         name,
                         url: allUrls[0] ?? '',
+                        urls: allUrls.slice(1),
+                        customFields,
                         email: content.itemEmail,
                         username: content.itemUsername,
                         password: content.password,
@@ -667,37 +676,19 @@ export function parseProtonJson(text: string): ParsedImport {
                         favorite,
                         tags: baseTags,
                     }));
-
-                    // Proton keeps every URL on one item; the extras become
-                    // their own entries so each host still matches.
-                    for (const extra of allUrls.slice(1)) {
-                        result.candidates.push(loginCandidate({
-                            name: `${name || getHost(extra)} (${getHost(extra)})`,
-                            url: extra,
-                            email: content.itemEmail,
-                            username: content.itemUsername,
-                            password: content.password,
-                            notes: note,
-                            totp: totpUri,
-                            favorite,
-                            tags: baseTags,
-                        }));
-                    }
                     break;
                 }
                 case 'creditCard': {
                     const [month = '', year = ''] = (content.expirationDate ?? '').split(/[-/]/);
-                    const cardNotes = [
-                        note,
-                        content.pin ? `PIN: ${content.pin}` : '',
-                    ].filter(Boolean).join('\n');
+                    if (content.pin) customFields.push({ name: 'PIN', value: content.pin, type: 'hidden' });
                     const card: CardItem = {
                         holderName: content.cardholderName ?? '',
                         cardNumber: (content.number ?? '').replace(/\s/g, ''),
                         expiryMonth: month,
                         expiryYear: year,
                         cvv: content.verificationNumber ?? '',
-                        notes: cardNotes || undefined,
+                        notes: note || undefined,
+                        customFields: customFields.length > 0 ? customFields : undefined,
                     };
                     result.candidates.push({
                         itemType: 'card',
@@ -746,11 +737,9 @@ export function parseProtonJson(text: string): ParsedImport {
                     break;
                 }
                 case 'note': {
-                    // Stored as a login carrying only notes; the vault has no
-                    // dedicated note type yet.
                     result.candidates.push({
-                        itemType: 'login',
-                        data: { url: '', username: '', email: '', password: '', notes: note } satisfies LoginItem,
+                        itemType: 'note',
+                        data: { text: note, customFields: customFields.length > 0 ? customFields : undefined } satisfies NoteItem,
                         metadata: { label: name || 'Imported note', tags: [...baseTags, 'note'], favorite },
                     });
                     break;
@@ -787,11 +776,23 @@ const CSV_LAYOUTS: CsvLayout[] = [
             const type = (r[headerIndex(h, 'type')] ?? 'login').trim().toLowerCase();
             if (type && type !== 'login' && type !== 'alias' && type !== 'note') return null;
             const rawUrls = r[headerIndex(h, 'urls', 'url')] ?? '';
-            const firstUrl = rawUrls.split(/[;\n]/)[0]?.trim() ?? '';
+            const urls = rawUrls.split(/[;,\n]/).map(url => url.trim()).filter(Boolean);
+            const folder = headerIndex(h, 'vault') >= 0 ? (r[headerIndex(h, 'vault')] ?? '').trim() : '';
+            const tags = folder ? ['imported', `vault:${folder}`] : ['imported'];
             const pinnedVal = (r[headerIndex(h, 'pinned', 'favorite')] ?? '').toLowerCase();
+            if (type === 'note') {
+                const label = (r[headerIndex(h, 'title', 'name')] ?? '').trim();
+                return {
+                    itemType: 'note',
+                    data: { text: r[headerIndex(h, 'note', 'notes')] ?? '' },
+                    metadata: { label: label || 'Imported note', tags: [...tags, 'note'], favorite: pinnedVal === 'true' || pinnedVal === '1' },
+                };
+            }
             return loginCandidate({
                 name: r[headerIndex(h, 'title', 'name')],
-                url: firstUrl,
+                url: urls[0] ?? '',
+                urls: urls.slice(1),
+                tags,
                 email: r[headerIndex(h, 'email')],
                 username: r[headerIndex(h, 'username')],
                 password: r[headerIndex(h, 'password')],
@@ -978,7 +979,7 @@ export async function parseImportInput(
 
 /**
  * Flags candidates that already exist, comparing host plus identifier for
- * logins and credentialId for passkeys.
+ * logins, credentialId for passkeys, and the content for the rest.
  *
  * Marked rather than dropped: re-importing after adding entries by hand is
  * normal, and the user should see what will be skipped before it happens.
@@ -991,8 +992,20 @@ export function markDuplicates(
 
     const seenLogins = new Map<string, string>();
     const seenPasskeys = new Map<string, string>();
+    const seenContents = new Map<string, string>();
+    /** Notes, cards and addresses have no account to compare, so their content is it. */
+    const contentKey = (item: Pick<VaultItem, 'itemType' | 'data' | 'metadata'>): string => {
+        switch (kindOf(item)) {
+            case 'note': return `note|${noteText(item as VaultItem).trim()}`;
+            case 'card': return `card|${(item.data as CardItem).cardNumber}`;
+            case 'address': return `address|${JSON.stringify([(item.data as AddressItem).fullName, (item.data as AddressItem).street, (item.data as AddressItem).zipCode])}`;
+            default: return '';
+        }
+    };
 
     for (const item of existing) {
+        const content = contentKey(item);
+        if (content) seenContents.set(content, item.id);
         if (item.itemType === 'login') {
             const login = item.data as LoginItem;
             const host = getHost(login.url) || item.metadata.domain || '';
@@ -1008,6 +1021,8 @@ export function markDuplicates(
     }
 
     return candidates.map(candidate => {
+        const same = seenContents.get(contentKey(candidate));
+        if (same) return { ...candidate, duplicateOfId: same };
         if (candidate.itemType === 'login') {
             const login = candidate.data as LoginItem;
             const host = getHost(login.url) || candidate.metadata.domain || '';

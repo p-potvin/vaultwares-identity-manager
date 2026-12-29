@@ -16,10 +16,10 @@ import {
     Search, Lock, Copy, Check, ChevronLeft, ShieldAlert, WifiOff,
     Eye, EyeOff, KeyRound, RefreshCw, Share, Plus,
 } from 'lucide-react';
-import type { VaultItem, LoginItem, CardItem, AddressItem, TotpItem, PasskeyItem } from '../types';
+import type { VaultItem, LoginItem, CardItem, AddressItem, TotpItem, PasskeyItem, NoteItem } from '../types';
 import { loginIdentifier } from '../types';
 import { getInitials } from '../utils/domain';
-import { generateTotpCode, getTotpRemainingSeconds } from '../utils/totp';
+import { readTotp, generateTotpCode, getTotpRemainingSeconds } from '../utils/totp';
 import { probeAccount, deriveMasterKey, openVault, searchItems, type AccountState, type UnlockedVault } from './session';
 import { copySecret, cancelPendingClear, type ClipboardState } from './clipboard';
 
@@ -239,6 +239,7 @@ function itemSubtitle(item: VaultItem): string {
         case 'address': return (item.data as AddressItem).city;
         case 'totp': return (item.data as TotpItem).issuer ?? 'Authenticator';
         case 'passkey': return (item.data as PasskeyItem).rpId;
+        case 'note': return (item.data as NoteItem).text.split('\n')[0];
         default: return '';
     }
 }
@@ -367,8 +368,11 @@ function ItemDetail({
         rows.push(<CopyRow key="email" label="Email" value={login.email ?? ''} onCopy={onCopy} />);
         rows.push(<CopyRow key="user" label="Username" value={login.username} onCopy={onCopy} />);
         rows.push(<CopyRow key="pw" label="Password" value={login.password} secret onCopy={onCopy} />);
-        if (login.totpSecret) rows.push(<TotpRow key="totp" secretValue={login.totpSecret} onCopy={onCopy} />);
+        const totp = readTotp(login.totpSecret);
+        if (totp) rows.push(<TotpRow key="totp" secretValue={totp.secret} options={totp} onCopy={onCopy} />);
         rows.push(<CopyRow key="notes" label="Notes" value={login.notes ?? ''} onCopy={onCopy} />);
+    } else if (item.itemType === 'note') {
+        rows.push(<CopyRow key="text" label="Note" value={(item.data as NoteItem).text} onCopy={onCopy} />);
     } else if (item.itemType === 'card') {
         const card = item.data as CardItem;
         rows.push(<CopyRow key="holder" label="Cardholder" value={card.holderName} onCopy={onCopy} />);

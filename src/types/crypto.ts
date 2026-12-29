@@ -43,6 +43,8 @@ export interface VaultEnvelope {
         domain?: string;
         /** Normalized stored URL, kept in the clear so page matching can rank without decrypting. */
         url?: string;
+        urls?: string[];
+        trashedAt?: string;
         iconRef?: string;
         tags: string[];
         favorite: boolean;

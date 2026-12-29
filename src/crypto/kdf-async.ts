@@ -1,4 +1,4 @@
-import { deriveKeyFromPin } from './kdf';
+import { deriveKeyFromPinFast } from './kdf';
 
 /**
  * Client side of the KDF worker: derive a PIN key without blocking the
@@ -53,7 +53,7 @@ function getWorker(): Worker | null {
 
 export function deriveKeyFromPinAsync(pin: string, salt: Uint8Array): Promise<Uint8Array> {
     const w = getWorker();
-    if (!w) return Promise.resolve(deriveKeyFromPin(pin, salt));
+    if (!w) return deriveKeyFromPinFast(pin, salt);
     const id = ++seq;
     return new Promise((resolve, reject) => {
         jobs.set(id, { resolve, reject });

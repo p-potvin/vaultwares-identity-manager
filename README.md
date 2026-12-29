@@ -12,6 +12,13 @@ extension never creates an account on your behalf.
 
 ## Capabilities
 
+- **Vault.** Logins, cards, secure notes, addresses, 2FA codes and passkeys, with
+  folders, pins, custom fields, several sites per login, previous passwords and
+  a trash that can be undone. The popup and the vault page share one interface
+  (`src/ui/`), in dark and light, English and Québec French.
+- **Password check.** Weak, reused and missing-2FA logins, worked out on the
+  device. Site icons come from the browser's own cache, never a web service.
+
 - **Passkeys.** Replaces `navigator.credentials` to create and assert real
   WebAuthn credentials (ES256), with the private keys sealed in the vault. Every
   ceremony needs explicit consent, and the browser or a security key is always
@@ -31,7 +38,7 @@ extension never creates an account on your behalf.
 ## Verification
 
 ```bash
-npm run typecheck && npm run test:webauthn && npm run build
+npm test && npm run build
 ```
 
 `test:webauthn` runs a relying party against the authenticator — it parses the

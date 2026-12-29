@@ -84,6 +84,11 @@ Google Fonts `@import` (which also told Google every time the popup opened).
 
 ## Found, not fixed (recommended next)
 
+> **Update, v2.2.0:** 1 (about 0.2 s now, `hash-wasm`, same output), 3, 4, 5, 7
+> and 9 are fixed. 2 is eased: imports are written in batches of 50, though the
+> items still share one storage key. 10 is done for the vault, popup and page
+> UI. 6 and 8 are still open.
+
 1. **Unlock takes ~3 s** (Argon2id t=3, m=64 MiB in pure JS via
    `@noble/hashes`; measured 2.8–3.5 s). Auto-unlock tries at 4, 5 and 6 digits
    back to back, so a 6-digit PIN can mean ~9 s of hashing. A WASM Argon2
@@ -112,6 +117,12 @@ Google Fonts `@import` (which also told Google every time the popup opened).
 10. Popup/vault/onboarding copy is still English-only (known; `TODO.md`).
 
 ## Compared with Proton Pass (browser extension)
+
+> **Update, v2.2.0:** field icon, 2FA auto-copy, notes, custom fields, folders,
+> trash and restore, previous passwords, password check (without breach lookup),
+> generator history, site exclusions, keyboard shortcut, export and light theme
+> now exist. Still missing: hide-my-email aliases, sharing and secure links,
+> attachments, breach monitoring, context menu, passkeys in the autofill menu.
 
 Based on Proton Pass's public feature set; worth re-checking against the
 current release before planning.

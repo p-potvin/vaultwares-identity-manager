@@ -1,24 +1,25 @@
 import { initKeychain, wrapAndStoreMasterKey, unwrapMasterKey, setCachedMasterKey, getCachedMasterKey, setLockDeadline, onMasterKeyCleared, setDeviceId, getKeychain, isInitialized, getKemPublicKey, getSigKeyPair, getKemSecretKey, clearKeychain } from '../crypto/keychain';
-import { createEnvelope, openEnvelope, createVaultItem, updateVaultItemTimestamp } from '../crypto/envelope';
+import { OpenedItems } from '../utils/opened-items';
+import { createEnvelope, openEnvelope, createVaultItem } from '../crypto/envelope';
 import { generateRecoveryKit, downloadRecoveryKit, parseRecoveryKit, restoreFromRecoveryKit } from '../crypto/recovery';
-import { getEncryptedItems, saveEncryptedItem, deleteEncryptedItem, replaceAllEncryptedItems, getSettings, saveSettings, getSyncCursor, setSyncCursor } from '../utils/storage';
+import { getEncryptedItems, saveEncryptedItems, saveEncryptedItem, mutateEncryptedItems, replaceAllEncryptedItems, getSettings, saveSettings, setSyncCursor } from '../utils/storage';
 // Static on purpose. A dynamic import() here compiles to webpack's <script>-tag
 // chunk loader, and an MV3 service worker has no `document`: on Chrome every
 // handler that used one failed with "document is not defined" (page matches)
 // or never answered (save prompt).
-import { matchStrength, MATCH_NONE, MATCH_EXACT, normalizeDomain, getFullDomain, normalizeStoredUrl } from '../utils/domain';
+import { matchStrength, MATCH_NONE, MATCH_EXACT, normalizeDomain, getFullDomain, getRegistrableDomain, normalizeStoredUrl } from '../utils/domain';
+import { withFolder } from '../utils/items';
 import { getEncryptedIdentities, saveEncryptedIdentity, deleteEncryptedIdentity, replaceAllEncryptedIdentities, encryptIdentity, decryptIdentity } from '../utils/identity-storage';
 import { register as apiRegister } from '../api/auth';
-import { createVaultItem as apiCreateItem, updateVaultItem as apiUpdateItem, deleteVaultItem as apiDeleteItem } from '../api/vault';
-import { pushChanges, pullChanges } from '../api/sync';
-import { enqueueCreate, enqueueUpdate, enqueueDelete, processQueue, fullSync, startAutoSync, clearQueue } from '../api/sync-queue';
+import { enqueueCreate, enqueueUpdate, enqueueDelete, fullSync, startAutoSync, syncSoon, syncIfStale, clearQueue } from '../api/sync-queue';
 import { generateIdentity as generateIdentityApi } from '../api/generation';
 import { fetchAccountKey, putAccountKey, getIdentityVaultId, fetchSealedKeychain, putSealedKeychain, fetchWhoami, fetchDevices } from '../api/warden';
 import { buildEnrollment, validateMasterPassword, type EnrollmentState } from '../crypto/enrollment';
 import { openAccountKeyBlob, openPortableKeychain, fromPortableKeychain } from '../crypto/account-key';
 import { prepareCeremony, performCreate, performGet, WebAuthnError, type PasskeyRecord, type VaultAccess } from '../webauthn/service';
 import type { SerializedCreationOptions, SerializedRequestOptions } from '../webauthn/types';
-import { localStore } from '../platform/store';
+import { localStore, sessionStore } from '../platform/store';
+import { PASSWORD_HISTORY_LIMIT } from '../types';
 import type { VaultItem, EncryptedVaultItem, ItemType, VaultItemData, VaultItemMetadata, VaultSettings, RecoveryKit, Identity, GeneratedIdentityData, PasskeyItem, LoginItem } from '../types';
 
 export type MessageType =
@@ -32,7 +33,15 @@ export type MessageType =
     | 'GET_IDENTIFIER_SUGGESTIONS'
     | 'CREATE_ITEM'
     | 'UPDATE_ITEM'
-    | 'DELETE_ITEM'
+    | 'CREATE_ITEMS'
+    | 'DELETE_ITEMS'
+    | 'TRASH_ITEMS'
+    | 'RESTORE_ITEMS'
+    | 'MOVE_ITEMS'
+    | 'PIN_ITEM'
+    | 'EXCLUDE_SITE'
+    | 'GET_GENERATED_PASSWORDS'
+    | 'REMEMBER_GENERATED_PASSWORD'
     | 'GET_SETTINGS'
     | 'SAVE_SETTINGS'
     | 'GENERATE_RECOVERY_KIT'
@@ -58,6 +67,7 @@ export type MessageType =
     | 'GET_SYNC_STATUS'
     | 'GET_PAGE_IDENTITIES'
     | 'TOUCH_IDENTITY'
+    | 'NOTE_IDENTIFIER'
     | 'QUEUE_SAVE_PROMPT'
     | 'GET_PENDING_SAVE'
     | 'CLEAR_PENDING_SAVE'
@@ -109,21 +119,95 @@ let lockTimer: ReturnType<typeof setTimeout> | null = null;
  * Holds plaintext only while unlocked — the same exposure as the master key
  * already cached in this worker — and is dropped on lock.
  */
-const openedItems = new Map<string, { signature: string; item: VaultItem }>();
+const openedItems = new OpenedItems(getCachedMasterKey);
 
 onMasterKeyCleared(() => openedItems.clear());
 
-function openItem(enc: EncryptedVaultItem, kemSecretKey: Uint8Array, sigPublicKey: Uint8Array): VaultItem {
-    const hit = openedItems.get(enc.id);
-    if (hit && hit.signature === enc.envelope.signature) {
-        // deletedAt lives outside the signed envelope.
-        if (hit.item.deletedAt === enc.deletedAt) return hit.item;
-        const item = { ...hit.item, deletedAt: enc.deletedAt };
-        openedItems.set(enc.id, { signature: enc.envelope.signature, item });
-        return item;
+/**
+ * When each item was last filled or copied on this device.
+ *
+ * Kept beside the vault rather than in it: re-sealing, re-signing and
+ * rewriting every stored item to note one timestamp made each fill cost as
+ * much as an edit.
+ */
+const LAST_USED_KEY = 'vw_last_used';
+let lastUsed: Record<string, string> | null = null;
+
+async function getLastUsed(): Promise<Record<string, string>> {
+    lastUsed ??= ((await localStore.get(LAST_USED_KEY))[LAST_USED_KEY] as Record<string, string>) ?? {};
+    return lastUsed;
+}
+
+function withLastUsed(item: VaultItem, used: Record<string, string>): VaultItem {
+    const here = used[item.id];
+    return here && here > (item.lastUsedAt ?? '') ? { ...item, lastUsedAt: here } : item;
+}
+
+/** Tells any open vault page or popup that what it shows is out of date. */
+function announceChange(): void {
+    chrome.runtime.sendMessage({ type: 'VAULT_CHANGED' }).catch(() => { /* nobody is listening */ });
+}
+
+interface VaultKeys {
+    kemPublicKey: Uint8Array;
+    kemSecretKey: Uint8Array;
+    sigPublicKey: Uint8Array;
+    sigSecretKey: Uint8Array;
+    deviceId: string;
+}
+
+/** The key that opens items, once the ones opened before are back in memory. */
+async function unlockedKemKey(): Promise<Uint8Array | null> {
+    await openedItems.load();
+    return getKemSecretKey();
+}
+
+/** Every key needed to read and write items. Throws while the vault is locked. */
+async function getVaultKeys(): Promise<VaultKeys> {
+    const [keychain, kemPublicKey, kemSecretKey, sig] = await Promise.all([
+        getKeychain(), getKemPublicKey(), unlockedKemKey(), getSigKeyPair(),
+    ]);
+    if (!keychain?.deviceId) throw new Error('No device ID');
+    if (!kemPublicKey || !kemSecretKey || !sig) throw new Error('The vault is locked');
+    return { kemPublicKey, kemSecretKey, sigPublicKey: sig.publicKey, sigSecretKey: sig.secretKey, deviceId: keychain.deviceId };
+}
+
+/** Seals items, stores them and sends them on their way. */
+async function storeItems(items: VaultItem[], keys: VaultKeys, isNew = false): Promise<void> {
+    const sealed = items.map(item => createEnvelope(item, keys.kemPublicKey, keys.sigSecretKey, keys.deviceId));
+    await saveEncryptedItems(sealed);
+    for (const item of sealed) await (isNew ? enqueueCreate(item) : enqueueUpdate(item));
+    syncSoon();
+    announceChange();
+}
+
+/** Applies `change` to stored items by id and saves them with a new date. */
+async function changeItems(ids: string[], change: (item: VaultItem) => VaultItem): Promise<VaultItem[]> {
+    const keys = await getVaultKeys();
+    const wanted = new Set(ids);
+    const now = new Date().toISOString();
+    const changed = (await getEncryptedItems())
+        .filter(enc => wanted.has(enc.id) && !enc.deletedAt)
+        .map(enc => ({ ...change(openItem(enc, keys.kemSecretKey, keys.sigPublicKey)), updatedAt: now }));
+    if (changed.length === 0) throw new Error('Item not found');
+    await storeItems(changed, keys);
+    return changed;
+}
+
+/** Runs a handler and turns whatever it throws into a failed response. */
+async function respond(run: () => Promise<unknown>): Promise<MessageResponse> {
+    try {
+        return { success: true, data: await run() };
+    } catch (e) {
+        return { success: false, error: (e as Error).message };
     }
+}
+
+function openItem(enc: EncryptedVaultItem, kemSecretKey: Uint8Array, sigPublicKey: Uint8Array): VaultItem {
+    const hit = openedItems.get(enc);
+    if (hit) return hit;
     const item = openEnvelope(enc, kemSecretKey, sigPublicKey);
-    openedItems.set(enc.id, { signature: enc.envelope.signature, item });
+    openedItems.set(enc, item);
     return item;
 }
 
@@ -253,7 +337,7 @@ async function resetLockTimer(): Promise<void> {
 
 /** Messages that mean someone is using the vault, so the idle lock restarts. */
 const ACTIVITY_MESSAGES = new Set<string>([
-    'GET_ITEMS', 'GET_ITEM_SUMMARY', 'CREATE_ITEM', 'UPDATE_ITEM', 'DELETE_ITEM',
+    'GET_ITEMS', 'GET_ITEM_SUMMARY', 'CREATE_ITEM', 'CREATE_ITEMS', 'UPDATE_ITEM', 'DELETE_ITEMS', 'TRASH_ITEMS', 'RESTORE_ITEMS', 'MOVE_ITEMS', 'PIN_ITEM',
     'GET_IDENTITIES', 'CREATE_IDENTITY', 'UPDATE_IDENTITY', 'UPDATE_ITEM_LAST_USED',
     'SAVE_LOGIN_FROM_PAGE', 'WEBAUTHN_CREATE', 'WEBAUTHN_GET',
 ]);
@@ -309,6 +393,8 @@ async function handleUnlock(payload: { pin: string }): Promise<MessageResponse> 
             await setCachedMasterKey(masterKey);
             await resetLockTimer();
             void updateTabBadge();
+            // Someone is about to look at the vault: make sure it is current.
+            void syncIfStale(30_000);
             return { success: true };
         } catch (e) {
             return { success: false, error: (e as Error).message };
@@ -357,6 +443,7 @@ async function handleResetDevice(payload: { confirm?: string } | undefined): Pro
     }
     try {
         await clearKeychain();
+        await openedItems.erase();
         await localStore.remove([ENROLLED_AT_KEY]);
         await replaceAllEncryptedItems([]);
         await replaceAllEncryptedIdentities([]);
@@ -372,7 +459,7 @@ async function handleResetDevice(payload: { confirm?: string } | undefined): Pro
 async function handleGetItems(): Promise<MessageResponse> {
     try {
         const encryptedItems = await getEncryptedItems();
-        const kemSecretKey = await getKemSecretKey();
+        const kemSecretKey = await unlockedKemKey();
         const sigKp = await getSigKeyPair();
 
         if (!kemSecretKey || !sigKp) {
@@ -384,12 +471,13 @@ async function handleGetItems(): Promise<MessageResponse> {
             return { success: false, error: 'Vault is locked', locked: true };
         }
 
+        const used = await getLastUsed();
+        openedItems.keepOnly(new Set(encryptedItems.filter(enc => !enc.deletedAt).map(enc => enc.id)));
         const items: VaultItem[] = [];
         for (const enc of encryptedItems) {
             if (enc.deletedAt) continue;
             try {
-                const item = openItem(enc, kemSecretKey, sigKp.publicKey);
-                items.push(item);
+                items.push(withLastUsed(openItem(enc, kemSecretKey, sigKp.publicKey), used));
             } catch (e) {
                 console.error('Failed to decrypt item:', enc.id, e);
             }
@@ -410,8 +498,21 @@ async function handleGetItems(): Promise<MessageResponse> {
  */
 function withNormalizedLoginUrl(itemType: ItemType, data: VaultItemData, metadata: VaultItemMetadata): VaultItemMetadata {
     if (itemType !== 'login') return metadata;
-    const url = (data as LoginItem).url;
-    return url ? { ...metadata, url: normalizeStoredUrl(url) } : metadata;
+    const { url, urls } = data as LoginItem;
+    const next: VaultItemMetadata = { ...metadata };
+    delete next.url;
+    delete next.urls;
+    delete next.domain;
+    if (url) {
+        next.url = normalizeStoredUrl(url);
+        next.domain = normalizeDomain(url);
+    } else if (metadata.domain) {
+        // Old imports recorded the site here and left the address empty.
+        next.domain = metadata.domain;
+    }
+    const others = (urls ?? []).map(normalizeStoredUrl).filter(Boolean);
+    if (others.length > 0) next.urls = others;
+    return next;
 }
 
 /**
@@ -423,76 +524,107 @@ function withNormalizedLoginUrl(itemType: ItemType, data: VaultItemData, metadat
 async function handleGetItemSummary(): Promise<MessageResponse> {
     const masterKey = await getCachedMasterKey();
     if (!masterKey) return { success: true, data: { count: 0 }, locked: true };
-    const count = (await getEncryptedItems()).filter(enc => !enc.deletedAt).length;
+    const count = (await getEncryptedItems()).filter(enc => !enc.deletedAt && !enc.envelope.metadata.trashedAt).length;
     return { success: true, data: { count } };
 }
 
-async function handleCreateItem(payload: { itemType: ItemType; data: VaultItemData; metadata: VaultItemMetadata }): Promise<MessageResponse> {
-    try {
-        const keychain = await getKeychain();
-        if (!keychain?.deviceId) return { success: false, error: 'No device ID' };
+type NewItem = { itemType: ItemType; data: VaultItemData; metadata: VaultItemMetadata };
 
-        const kemPubKey = await getKemPublicKey();
-        const sigKp = await getSigKeyPair();
-        if (!kemPubKey || !sigKp) return { success: false, error: 'Keychain not initialized' };
-
-        const item = createVaultItem(payload.itemType, payload.data, withNormalizedLoginUrl(payload.itemType, payload.data, payload.metadata), keychain.deviceId);
-        const encrypted = createEnvelope(item, kemPubKey, sigKp.secretKey, keychain.deviceId);
-
-        await saveEncryptedItem(encrypted);
-        await enqueueCreate(encrypted);
+function handleCreateItems(payload: { items: NewItem[] }): Promise<MessageResponse> {
+    return respond(async () => {
+        const keys = await getVaultKeys();
+        const items = payload.items.map(({ itemType, data, metadata }) =>
+            createVaultItem(itemType, data, withNormalizedLoginUrl(itemType, data, metadata), keys.deviceId));
+        await storeItems(items, keys, true);
         flashSavedBadge();
-
-        return { success: true, data: item };
-    } catch (e) {
-        return { success: false, error: (e as Error).message };
-    }
+        return items;
+    });
 }
 
-async function handleUpdateItem(payload: { id: string; data: VaultItemData; metadata: VaultItemMetadata }): Promise<MessageResponse> {
-    try {
-        const keychain = await getKeychain();
-        if (!keychain?.deviceId) return { success: false, error: 'No device ID' };
+async function handleCreateItem(payload: NewItem): Promise<MessageResponse> {
+    const response = await handleCreateItems({ items: [payload] });
+    return response.success ? { ...response, data: response.data[0] } : response;
+}
 
-        const kemPubKey = await getKemPublicKey();
-        const sigKp = await getSigKeyPair();
-        if (!kemPubKey || !sigKp) return { success: false, error: 'Keychain not initialized' };
+/** Keeps the password being replaced, so a bad change can be undone. */
+function withPasswordHistory(before: VaultItem, data: VaultItemData, now: string): VaultItemData {
+    if (before.itemType !== 'login') return data;
+    const old = (before.data as LoginItem).password;
+    const next = data as LoginItem;
+    if (!old || old === next.password) return data;
+    return {
+        ...next,
+        passwordHistory: [{ password: old, changedAt: now }, ...(next.passwordHistory ?? [])].slice(0, PASSWORD_HISTORY_LIMIT),
+    };
+}
 
-        const encryptedItems = await getEncryptedItems();
-        const existing = encryptedItems.find(i => i.id === payload.id);
-        if (!existing) return { success: false, error: 'Item not found' };
-
-        const kemSecretKey = await getKemSecretKey();
-        if (!kemSecretKey) return { success: false, error: 'Keychain not initialized' };
-
-        const item = openItem(existing, kemSecretKey, sigKp.publicKey);
-        const updated: VaultItem = {
+function handleUpdateItem(payload: { id: string; data: VaultItemData; metadata: VaultItemMetadata }): Promise<MessageResponse> {
+    return respond(async () => {
+        const [updated] = await changeItems([payload.id], item => ({
             ...item,
-            data: payload.data,
+            data: withPasswordHistory(item, payload.data, new Date().toISOString()),
             metadata: withNormalizedLoginUrl(item.itemType, payload.data, payload.metadata),
-            updatedAt: new Date().toISOString(),
-        };
-
-        const encrypted = createEnvelope(updated, kemPubKey, sigKp.secretKey, keychain.deviceId);
-        await saveEncryptedItem(encrypted);
-        await enqueueUpdate(encrypted);
+        }));
         flashSavedBadge();
-
-        return { success: true, data: updated };
-    } catch (e) {
-        return { success: false, error: (e as Error).message };
-    }
+        return updated;
+    });
 }
 
-async function handleDeleteItem(payload: { id: string }): Promise<MessageResponse> {
-    try {
-        await deleteEncryptedItem(payload.id);
-        await enqueueDelete(payload.id);
+function handleTrashItems(payload: { ids: string[] }, trashed: boolean): Promise<MessageResponse> {
+    return respond(() => changeItems(payload.ids, item => {
+        const metadata = { ...item.metadata };
+        if (trashed) metadata.trashedAt = new Date().toISOString();
+        else delete metadata.trashedAt;
+        return { ...item, metadata };
+    }));
+}
 
-        return { success: true };
-    } catch (e) {
-        return { success: false, error: (e as Error).message };
-    }
+function handleMoveItems(payload: { ids: string[]; folder: string }): Promise<MessageResponse> {
+    return respond(() => changeItems(payload.ids, item => {
+        return { ...item, metadata: withFolder(item.metadata, payload.folder) };
+    }));
+}
+
+function handlePinItem(payload: { id: string; pinned: boolean }): Promise<MessageResponse> {
+    return respond(() => changeItems([payload.id], item => ({
+        ...item, metadata: { ...item.metadata, favorite: payload.pinned },
+    })));
+}
+
+/** Deletes for good, on every device. The UI only offers it for items already in the trash. */
+function handleDeleteItems(payload: { ids: string[] }): Promise<MessageResponse> {
+    return respond(async () => {
+        const gone = new Set(payload.ids);
+        // Queued before the item goes: stopping between the two then leaves an
+        // item that gets deleted at the next sync, not one that comes back.
+        for (const id of gone) await enqueueDelete(id);
+        await mutateEncryptedItems(items => items.filter(item => !gone.has(item.id)));
+        syncSoon();
+        announceChange();
+    });
+}
+
+/**
+ * The last passwords the generator handed out, for when a site swallowed one
+ * before it was saved. Memory-backed: gone when the browser closes.
+ */
+const GENERATED_KEY = 'vw_generated_passwords';
+const GENERATED_LIMIT = 20;
+
+function handleGetGeneratedPasswords(): Promise<MessageResponse> {
+    return respond(async () => {
+        if (!await getCachedMasterKey()) throw new Error('The vault is locked');
+        return (await sessionStore.get(GENERATED_KEY))[GENERATED_KEY] ?? [];
+    });
+}
+
+function handleRememberGeneratedPassword(payload: { password: string }): Promise<MessageResponse> {
+    return respond(async () => {
+        const stored = ((await sessionStore.get(GENERATED_KEY))[GENERATED_KEY] as { password: string; at: string }[]) ?? [];
+        if (!payload.password || stored[0]?.password === payload.password) return;
+        const next = [{ password: payload.password, at: new Date().toISOString() }, ...stored];
+        await sessionStore.set({ [GENERATED_KEY]: next.slice(0, GENERATED_LIMIT) });
+    });
 }
 
 async function handleGetSettings(): Promise<MessageResponse> {
@@ -500,9 +632,24 @@ async function handleGetSettings(): Promise<MessageResponse> {
     return { success: true, data: settings };
 }
 
-async function handleSaveSettings(payload: VaultSettings): Promise<MessageResponse> {
-    await saveSettings(payload);
+async function handleSaveSettings(payload: Partial<VaultSettings>): Promise<MessageResponse> {
+    await saveSettings({ ...await getSettings(), ...payload });
+    announceChange();
     return { success: true };
+}
+
+function isExcluded(settings: VaultSettings, pageUrl: string): boolean {
+    const host = getFullDomain(pageUrl);
+    return settings.excludedSites.some(site => site === host);
+}
+
+function handleExcludeSite(payload: { url: string }): Promise<MessageResponse> {
+    return respond(async () => {
+        const settings = await getSettings();
+        const host = getFullDomain(payload.url);
+        if (!host || settings.excludedSites.includes(host)) return;
+        await saveSettings({ ...settings, excludedSites: [...settings.excludedSites, host] });
+    });
 }
 
 async function handleGenerateRecoveryKit(payload: { pin: string }): Promise<MessageResponse> {
@@ -587,27 +734,19 @@ let syncStatus: SyncStatus = {
 
 async function handleSync(): Promise<MessageResponse> {
     syncStatus = { ...syncStatus, state: 'syncing', error: null, lastAttemptAt: new Date().toISOString() };
-    try {
-        const queueResult = await processQueue();
-        const syncResult = await fullSync();
-
-        syncStatus = {
-            ...syncStatus,
-            // fullSync swallows transport errors and reports ok:false rather
-            // than throwing, so a green tick here would be a lie without it.
-            state: syncResult.ok ? 'ok' : 'error',
-            lastSuccessAt: syncResult.ok ? new Date().toISOString() : syncStatus.lastSuccessAt,
-            pushed: syncResult.pushed,
-            pulled: syncResult.pulled,
-            foreign: syncResult.foreign,
-            error: syncResult.ok ? null : (syncResult.error ?? 'Could not reach vault-warden'),
-        };
-
-        return { success: true, data: { ...syncResult, ...queueResult, status: syncStatus } };
-    } catch (e) {
-        syncStatus = { ...syncStatus, state: 'error', error: (e as Error).message };
-        return { success: false, error: (e as Error).message };
-    }
+    // fullSync reports failures as ok:false rather than throwing.
+    const result = await fullSync();
+    syncStatus = {
+        ...syncStatus,
+        state: result.ok ? 'ok' : 'error',
+        lastSuccessAt: result.ok ? new Date().toISOString() : syncStatus.lastSuccessAt,
+        pushed: result.pushed,
+        pulled: result.pulled,
+        foreign: result.foreign,
+        error: result.ok ? null : (result.error ?? 'Could not reach vault-warden'),
+    };
+    announceChange();
+    return { success: true, data: { ...result, status: syncStatus } };
 }
 
 function handleGetSyncStatus(): MessageResponse {
@@ -639,7 +778,7 @@ async function handleGetPageMatches(payload: { url: string }): Promise<MessageRe
         const masterKey = await getCachedMasterKey();
         if (!masterKey) return { success: true, data: [], locked: true };
 
-        const kemSecretKey = await getKemSecretKey();
+        const kemSecretKey = await unlockedKemKey();
         const sigKp = await getSigKeyPair();
         if (!kemSecretKey || !sigKp) {
             // The vault is unlocked, so this is not a lock state — it is a
@@ -658,30 +797,29 @@ async function handleGetPageMatches(payload: { url: string }): Promise<MessageRe
         // Scoring reads only cleartext envelope metadata — metadata sits
         // outside the ciphertext — so a 1,650-item vault scores in
         // milliseconds instead of decrypting every login per badge update.
+        const used = await getLastUsed();
         const scored: { enc: EncryptedVaultItem; strength: number }[] = [];
 
         for (const enc of items) {
             if (enc.deletedAt) continue;
             const meta = enc.envelope.metadata;
-            let strength = MATCH_NONE;
-            if (meta.url) {
-                strength = matchStrength(meta.url, payload.url);
-            } else if (meta.domain) {
-                strength = matchStrength(meta.domain, payload.url);
-            }
+            if (meta.trashedAt) continue;
+            const sites = [meta.url || meta.domain, ...(meta.urls ?? [])];
+            const strength = Math.max(MATCH_NONE, ...sites.map(site => (site ? matchStrength(site, payload.url) : MATCH_NONE)));
             if (strength > MATCH_NONE) scored.push({ enc, strength });
         }
 
         scored.sort((a, b) => {
             if (a.strength !== b.strength) return b.strength - a.strength;
-            return (b.enc.envelope.lastUsedAt ?? '').localeCompare(a.enc.envelope.lastUsedAt ?? '');
+            const recency = (enc: EncryptedVaultItem) => used[enc.id] ?? enc.envelope.lastUsedAt ?? '';
+            return recency(b.enc).localeCompare(recency(a.enc));
         });
 
         // Only the matches get opened — a handful, not the whole vault.
         const matches: VaultItem[] = [];
         for (const s of scored) {
             try {
-                matches.push(openItem(s.enc, kemSecretKey, sigKp.publicKey));
+                matches.push(withLastUsed(openItem(s.enc, kemSecretKey, sigKp.publicKey), used));
             } catch (e) {
                 console.error('Failed to decrypt item:', s.enc.id, e);
             }
@@ -711,7 +849,7 @@ export interface IdentifierSuggestion {
  */
 async function handleGetIdentifierSuggestions(): Promise<MessageResponse> {
     try {
-        const kemSecretKey = await getKemSecretKey();
+        const kemSecretKey = await unlockedKemKey();
         const sigKp = await getSigKeyPair();
         if (!kemSecretKey || !sigKp) return { success: true, data: [], locked: true };
 
@@ -728,7 +866,7 @@ async function handleGetIdentifierSuggestions(): Promise<MessageResponse> {
         };
 
         for (const enc of await getEncryptedItems()) {
-            if (enc.deletedAt || enc.envelope.itemType !== 'login') continue;
+            if (enc.deletedAt || enc.envelope.metadata.trashedAt || enc.envelope.itemType !== 'login') continue;
             try {
                 const item = openItem(enc, kemSecretKey, sigKp.publicKey);
                 const login = item.data as LoginItem;
@@ -845,7 +983,7 @@ async function handleGetIdentities(): Promise<MessageResponse> {
         const masterKey = await getCachedMasterKey();
         if (!masterKey) return { success: true, data: [], locked: true };
 
-        const kemSecretKey = await getKemSecretKey();
+        const kemSecretKey = await unlockedKemKey();
         const sigKp = await getSigKeyPair();
         if (!kemSecretKey || !sigKp) {
             // Unlocked vault with an unreadable keychain is an error, not a
@@ -930,89 +1068,16 @@ async function handleGenerateIdentity(payload?: { options?: any }): Promise<Mess
     }
 }
 
-async function handleAssignItemToIdentity(payload: { itemId: string; identityId: string }): Promise<MessageResponse> {
-    try {
-        const keychain = await getKeychain();
-        if (!keychain?.deviceId) return { success: false, error: 'No device ID' };
-
-        const kemPubKey = await getKemPublicKey();
-        const sigKp = await getSigKeyPair();
-        if (!kemPubKey || !sigKp) return { success: false, error: 'Keychain not initialized' };
-
-        const items = await getEncryptedItems();
-        const enc = items.find(i => i.id === payload.itemId);
-        if (!enc) return { success: false, error: 'Item not found' };
-
-        const kemSecretKey = await getKemSecretKey();
-        if (!kemSecretKey) return { success: false, error: 'Keychain not initialized' };
-
-        const item = openItem(enc, kemSecretKey, sigKp.publicKey);
-        const updated: VaultItem = { ...item, identityId: payload.identityId, updatedAt: new Date().toISOString() };
-        const reencrypted = createEnvelope(updated, kemPubKey, sigKp.secretKey, keychain.deviceId);
-        await saveEncryptedItem(reencrypted);
-        // Without this the assignment never left the device.
-        await enqueueUpdate(reencrypted);
-
-        return { success: true, data: updated };
-    } catch (e) {
-        return { success: false, error: (e as Error).message };
-    }
+function handleAssignItemToIdentity(payload: { itemId: string; identityId: string | null }): Promise<MessageResponse> {
+    return respond(async () => (await changeItems([payload.itemId], item => ({ ...item, identityId: payload.identityId })))[0]);
 }
 
-async function handleUnassignItemFromIdentity(payload: { itemId: string }): Promise<MessageResponse> {
-    try {
-        const keychain = await getKeychain();
-        if (!keychain?.deviceId) return { success: false, error: 'No device ID' };
-
-        const kemPubKey = await getKemPublicKey();
-        const sigKp = await getSigKeyPair();
-        if (!kemPubKey || !sigKp) return { success: false, error: 'Keychain not initialized' };
-
-        const items = await getEncryptedItems();
-        const enc = items.find(i => i.id === payload.itemId);
-        if (!enc) return { success: false, error: 'Item not found' };
-
-        const kemSecretKey = await getKemSecretKey();
-        if (!kemSecretKey) return { success: false, error: 'Keychain not initialized' };
-
-        const item = openItem(enc, kemSecretKey, sigKp.publicKey);
-        const updated: VaultItem = { ...item, identityId: null, updatedAt: new Date().toISOString() };
-        const reencrypted = createEnvelope(updated, kemPubKey, sigKp.secretKey, keychain.deviceId);
-        await saveEncryptedItem(reencrypted);
-        // Without this the assignment never left the device.
-        await enqueueUpdate(reencrypted);
-
-        return { success: true, data: updated };
-    } catch (e) {
-        return { success: false, error: (e as Error).message };
-    }
-}
-
-async function handleUpdateItemLastUsed(payload: { itemId: string }): Promise<MessageResponse> {
-    try {
-        const keychain = await getKeychain();
-        if (!keychain?.deviceId) return { success: false, error: 'No device ID' };
-
-        const kemPubKey = await getKemPublicKey();
-        const sigKp = await getSigKeyPair();
-        if (!kemPubKey || !sigKp) return { success: false, error: 'Keychain not initialized' };
-
-        const items = await getEncryptedItems();
-        const enc = items.find(i => i.id === payload.itemId);
-        if (!enc) return { success: false, error: 'Item not found' };
-
-        const kemSecretKey = await getKemSecretKey();
-        if (!kemSecretKey) return { success: false, error: 'Keychain not initialized' };
-
-        const item = openItem(enc, kemSecretKey, sigKp.publicKey);
-        const updated: VaultItem = { ...item, lastUsedAt: new Date().toISOString() };
-        const reencrypted = createEnvelope(updated, kemPubKey, sigKp.secretKey, keychain.deviceId);
-        await saveEncryptedItem(reencrypted);
-
-        return { success: true };
-    } catch (e) {
-        return { success: false, error: (e as Error).message };
-    }
+function handleUpdateItemLastUsed(payload: { itemId: string }): Promise<MessageResponse> {
+    return respond(async () => {
+        const used = await getLastUsed();
+        used[payload.itemId] = new Date().toISOString();
+        await localStore.set({ [LAST_USED_KEY]: used });
+    });
 }
 
 /* ------------------------------------------------------------- passkeys */
@@ -1025,13 +1090,13 @@ const passkeyVaultAccess: VaultAccess = {
     isUnlocked: async () => (await getCachedMasterKey()) !== null,
 
     listPasskeys: async (): Promise<PasskeyRecord[]> => {
-        const kemSecretKey = await getKemSecretKey();
+        const kemSecretKey = await unlockedKemKey();
         const sigKp = await getSigKeyPair();
         if (!kemSecretKey || !sigKp) return [];
 
         const records: PasskeyRecord[] = [];
         for (const enc of await getEncryptedItems()) {
-            if (enc.deletedAt || enc.envelope.itemType !== 'passkey') continue;
+            if (enc.deletedAt || enc.envelope.metadata.trashedAt || enc.envelope.itemType !== 'passkey') continue;
             try {
                 const item = openItem(enc, kemSecretKey, sigKp.publicKey);
                 records.push({ itemId: item.id, passkey: item.data as PasskeyItem });
@@ -1177,7 +1242,7 @@ async function handleFindLoginForSave(payload: {
             return { success: true, data: { status: 'locked' } };
         }
 
-        const kemSecretKey = await getKemSecretKey();
+        const kemSecretKey = await unlockedKemKey();
         const sigKp = await getSigKeyPair();
         if (!kemSecretKey || !sigKp) return { success: true, data: { status: 'locked' } };
 
@@ -1185,18 +1250,19 @@ async function handleFindLoginForSave(payload: {
         let candidateUpdateItem: { id: string } | null = null;
 
         for (const enc of await getEncryptedItems()) {
-            if (enc.deletedAt || enc.envelope.itemType !== 'login') continue;
+            if (enc.deletedAt || enc.envelope.metadata.trashedAt || enc.envelope.itemType !== 'login') continue;
             // Registrable-domain prefilter from cleartext metadata (cheap, no
             // decryption), then an exact host match below. Exact only: this
             // answer decides which item an "update password" overwrites, and a
             // form on attacker.example.com must not be able to replace the
             // password saved for example.com.
             const meta = enc.envelope.metadata;
-            if (matchStrength(meta.url || meta.domain || '', payload.url) === MATCH_NONE) continue;
+            const sites = [meta.url || meta.domain || '', ...(meta.urls ?? [])];
+            if (sites.every(site => matchStrength(site, payload.url) === MATCH_NONE)) continue;
 
             const item = openItem(enc, kemSecretKey, sigKp.publicKey);
             const login = item.data as LoginItem;
-            const exact = [meta.url, meta.domain, login.url]
+            const exact = [meta.url, meta.domain, login.url, ...(meta.urls ?? [])]
                 .some(v => !!v && matchStrength(v, payload.url) === MATCH_EXACT);
             if (!exact) continue;
 
@@ -1240,10 +1306,36 @@ async function handleFindLoginForSave(payload: {
     }
 }
 
+/** The name typed on the first page of a two-step sign-in, per tab, in memory only. */
+const NOTED_IDENTIFIER_KEY = 'vw_noted_identifiers';
+type NotedIdentifiers = Record<string, { site: string; username: string; expiresAt: number }>;
+
+async function readNotedIdentifiers(): Promise<NotedIdentifiers> {
+    const all = ((await chrome.storage.session.get(NOTED_IDENTIFIER_KEY))[NOTED_IDENTIFIER_KEY] ?? {}) as NotedIdentifiers;
+    return Object.fromEntries(Object.entries(all).filter(([, noted]) => noted.expiresAt > Date.now()));
+}
+
+async function handleNoteIdentifier(payload: { url: string; username: string }, tabId: number | undefined): Promise<MessageResponse> {
+    if (tabId !== undefined && typeof payload.username === 'string' && payload.username.length < 200) {
+        const all = await readNotedIdentifiers();
+        all[tabId] = { site: getRegistrableDomain(payload.url), username: payload.username, expiresAt: Date.now() + PENDING_SAVE_TTL_MS };
+        await chrome.storage.session.set({ [NOTED_IDENTIFIER_KEY]: all });
+    }
+    return { success: true };
+}
+
+async function notedIdentifier(tabId: number | undefined, url: string): Promise<string> {
+    const noted = (await readNotedIdentifiers())[String(tabId)];
+    return noted && noted.site === getRegistrableDomain(url) ? noted.username : '';
+}
+
 async function handleQueueSavePrompt(
     payload: { url: string; username: string; password: string },
     tabId: number | undefined,
 ): Promise<MessageResponse> {
+    if (isExcluded(await getSettings(), payload.url)) return { success: true, data: { status: 'existing', samePassword: true } };
+
+    if (!payload.username) payload.username = await notedIdentifier(tabId, payload.url);
     const response = await handleFindLoginForSave(payload);
     if (!response.success) return response;
 
@@ -1269,49 +1361,54 @@ async function handleGetPendingSave(tabId: number | undefined): Promise<MessageR
     return { success: true, data: all[String(tabId)] ?? null };
 }
 
+/** What the page needs to ask the question. The password stays here. */
+async function handleDescribePendingSave(sender: chrome.runtime.MessageSender): Promise<MessageResponse> {
+    // The top document only: every frame asking would show the prompt in every
+    // frame, and tell embedded third parties who just signed in.
+    if (sender.frameId !== 0) return { success: true, data: null };
+    const pending = (await handleGetPendingSave(sender.tab?.id)).data as PendingSave | null;
+    if (!pending) return { success: true, data: null };
+    return { success: true, data: { url: pending.url, username: pending.username, label: siteTitle(pending.url), decision: pending.decision } };
+}
+
+/** `Mail` for `mail.example.com`, `Example` for `example.com`: a name rather than an address. */
+function siteTitle(url: string): string {
+    const name = getFullDomain(url).split('.')[0] ?? '';
+    return name ? name[0].toUpperCase() + name.slice(1) : '';
+}
+
 async function handleSaveLoginFromPage(payload: {
     url: string;
     username: string;
     password: string;
+    label?: string;
     itemId?: string;
 }): Promise<MessageResponse> {
-    try {
-        const domain = normalizeDomain(payload.url);
-
-        if (payload.itemId) {
-            const kemSecretKey = await getKemSecretKey();
-            const sigKp = await getSigKeyPair();
-            if (!kemSecretKey || !sigKp) return { success: false, error: 'Keychain not initialized' };
-
-            const enc = (await getEncryptedItems()).find(i => i.id === payload.itemId);
-            if (!enc) return { success: false, error: 'Item not found' };
-
-            const item = openItem(enc, kemSecretKey, sigKp.publicKey);
-            const login = item.data as LoginItem;
-            return handleUpdateItem({
-                id: item.id,
-                data: { ...login, password: payload.password },
-                metadata: item.metadata,
-            });
-        }
-
-        return handleCreateItem({
-            itemType: 'login',
-            data: {
-                url: payload.url,
-                username: payload.username,
-                password: payload.password,
-            } satisfies LoginItem,
-            metadata: {
-                label: getFullDomain(payload.url) || domain,
-                domain,
-                tags: [],
-                favorite: false,
-            },
+    if (payload.itemId) {
+        return respond(async () => {
+            const [updated] = await changeItems([payload.itemId!], item => ({
+                ...item,
+                data: withPasswordHistory(item, { ...item.data as LoginItem, password: payload.password }, new Date().toISOString()),
+            }));
+            flashSavedBadge();
+            return updated;
         });
-    } catch (e) {
-        return { success: false, error: (e as Error).message };
     }
+
+    const identifier = payload.username.trim();
+    const isEmail = identifier.includes('@');
+    return handleCreateItem({
+        itemType: 'login',
+        data: {
+            // The site, not the exact page: sign-in addresses carry one-time
+            // parameters that mean nothing later.
+            url: getFullDomain(payload.url),
+            username: isEmail ? '' : identifier,
+            ...(isEmail ? { email: identifier } : {}),
+            password: payload.password,
+        },
+        metadata: { label: payload.label?.trim() || siteTitle(payload.url), tags: [], favorite: false },
+    });
 }
 
 /* ------------------------------------------------------- enrollment */
@@ -1437,9 +1534,81 @@ async function handleBootstrapFromMasterPassword(payload: { password: string; pi
     }
 }
 
+/**
+ * What the scripts running inside web pages may ask for.
+ *
+ * Every message used to be accepted from anywhere, so the script in any page —
+ * and anything that managed to take that script over — could list the whole
+ * vault, delete from it or reset the device. Those requests now have to come
+ * from the extension's own pages.
+ */
+const PAGE_MESSAGES = new Set<string>([
+    'GET_UNLOCKED', 'GET_SETTINGS', 'GET_PAGE_MATCHES', 'GET_PAGE_IDENTITIES', 'GET_IDENTIFIER_SUGGESTIONS',
+    'UPDATE_ITEM_LAST_USED', 'TOUCH_IDENTITY', 'QUEUE_SAVE_PROMPT', 'GET_PENDING_SAVE', 'CLEAR_PENDING_SAVE',
+    'NOTE_IDENTIFIER', 'SAVE_LOGIN_FROM_PAGE', 'EXCLUDE_SITE', 'REMEMBER_GENERATED_PASSWORD', 'OPEN_POPUP_CREATE', 'OPEN_VAULT_UNLOCK',
+    'WEBAUTHN_PREPARE', 'WEBAUTHN_CREATE', 'WEBAUTHN_GET',
+]);
+
+/** Page messages that name a site; the browser's word for it replaces the page's. */
+const SITE_MESSAGES = new Set<string>([
+    'GET_PAGE_MATCHES', 'GET_PAGE_IDENTITIES', 'NOTE_IDENTIFIER', 'QUEUE_SAVE_PROMPT', 'EXCLUDE_SITE', 'OPEN_POPUP_CREATE',
+]);
+
+/** The settings a page script acts on; server addresses and tokens stay here. */
+function settingsForPage(settings: VaultSettings, pageUrl: string): Partial<VaultSettings> {
+    const off = isExcluded(settings, pageUrl);
+    return {
+        autoFillEnabled: settings.autoFillEnabled && !off,
+        autoDetectEnabled: settings.autoDetectEnabled && !off,
+        savePromptEnabled: settings.savePromptEnabled && !off,
+        fieldIconEnabled: settings.fieldIconEnabled,
+        autoCopyTotp: settings.autoCopyTotp,
+        defaultGeneratorPreset: settings.defaultGeneratorPreset,
+        generator: settings.generator,
+        theme: settings.theme,
+    };
+}
+
+/** Fits a page's request to what that page may ask, or refuses it. */
+async function vetPageMessage(message: Message, sender: chrome.runtime.MessageSender): Promise<MessageResponse | null> {
+    if (!PAGE_MESSAGES.has(message.type) || !sender.url) {
+        return { success: false, error: 'Not available to web pages' };
+    }
+    if (message.type === 'GET_SETTINGS') {
+        return { success: true, data: settingsForPage(await getSettings(), sender.url) };
+    }
+    if (SITE_MESSAGES.has(message.type)) message.payload = { ...message.payload, url: sender.url };
+    if (message.type.startsWith('WEBAUTHN_')) message.payload = { ...message.payload, origin: new URL(sender.url).origin };
+    if (message.type === 'SAVE_LOGIN_FROM_PAGE') {
+        // Often answered on the page after the sign-in page, so the site is the
+        // one recorded at submit, never one the page names.
+        const pending = (await handleGetPendingSave(sender.tab?.id)).data as PendingSave | null;
+        if (!pending) return { success: false, error: 'Nothing is waiting to be saved' };
+        const { label, username } = message.payload ?? {};
+        message.payload = {
+            url: pending.url,
+            username: typeof username === 'string' ? username : pending.username,
+            password: pending.password,
+            label: typeof label === 'string' ? label : undefined,
+            itemId: pending.decision.itemId,
+        };
+        await writePendingSave(sender.tab!.id!, null);
+    }
+    return null;
+}
+
+const EXTENSION_ORIGIN = chrome.runtime.getURL('');
+
 chrome.runtime.onMessage.addListener((message: Message, sender, sendResponse) => {
+    if (sender.id !== chrome.runtime.id) return false;
     (async () => {
         let response: MessageResponse;
+
+        const fromOwnPage = !!sender.url?.startsWith(EXTENSION_ORIGIN);
+        if (!fromOwnPage) {
+            const answer = await vetPageMessage(message, sender);
+            if (answer) { sendResponse(answer); return; }
+        }
 
         switch (message.type) {
             case 'INIT_CHECK':
@@ -1472,8 +1641,32 @@ chrome.runtime.onMessage.addListener((message: Message, sender, sendResponse) =>
             case 'UPDATE_ITEM':
                 response = await handleUpdateItem(message.payload);
                 break;
-            case 'DELETE_ITEM':
-                response = await handleDeleteItem(message.payload);
+            case 'CREATE_ITEMS':
+                response = await handleCreateItems(message.payload);
+                break;
+            case 'DELETE_ITEMS':
+                response = await handleDeleteItems(message.payload);
+                break;
+            case 'TRASH_ITEMS':
+                response = await handleTrashItems(message.payload, true);
+                break;
+            case 'RESTORE_ITEMS':
+                response = await handleTrashItems(message.payload, false);
+                break;
+            case 'MOVE_ITEMS':
+                response = await handleMoveItems(message.payload);
+                break;
+            case 'PIN_ITEM':
+                response = await handlePinItem(message.payload);
+                break;
+            case 'EXCLUDE_SITE':
+                response = await handleExcludeSite(message.payload);
+                break;
+            case 'GET_GENERATED_PASSWORDS':
+                response = await handleGetGeneratedPasswords();
+                break;
+            case 'REMEMBER_GENERATED_PASSWORD':
+                response = await handleRememberGeneratedPassword(message.payload);
                 break;
             case 'GET_SETTINGS':
                 response = await handleGetSettings();
@@ -1538,7 +1731,7 @@ chrome.runtime.onMessage.addListener((message: Message, sender, sendResponse) =>
                 response = await handleAssignItemToIdentity(message.payload);
                 break;
             case 'UNASSIGN_ITEM_FROM_IDENTITY':
-                response = await handleUnassignItemFromIdentity(message.payload);
+                response = await handleAssignItemToIdentity({ itemId: message.payload.itemId, identityId: null });
                 break;
             case 'UPDATE_ITEM_LAST_USED':
                 response = await handleUpdateItemLastUsed(message.payload);
@@ -1571,11 +1764,14 @@ chrome.runtime.onMessage.addListener((message: Message, sender, sendResponse) =>
             case 'TOUCH_IDENTITY':
                 response = await handleTouchIdentity(message.payload);
                 break;
+            case 'NOTE_IDENTIFIER':
+                response = await handleNoteIdentifier(message.payload, sender.tab?.id);
+                break;
             case 'QUEUE_SAVE_PROMPT':
                 response = await handleQueueSavePrompt(message.payload, sender.tab?.id);
                 break;
             case 'GET_PENDING_SAVE':
-                response = await handleGetPendingSave(sender.tab?.id);
+                response = await handleDescribePendingSave(sender);
                 break;
             case 'CLEAR_PENDING_SAVE':
                 if (sender.tab?.id !== undefined) await writePendingSave(sender.tab.id, null);
@@ -1612,7 +1808,6 @@ chrome.runtime.onMessage.addListener((message: Message, sender, sendResponse) =>
 
 chrome.runtime.onInstalled.addListener(() => {
     console.log('VaultWares Identity Manager installed');
-    startAutoSync();
 });
 
-startAutoSync();
+startAutoSync(handleSync);

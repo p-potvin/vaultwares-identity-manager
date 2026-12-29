@@ -1,3 +1,4 @@
+import { argon2id as argon2idWasm } from 'hash-wasm';
 import { argon2id } from '@noble/hashes/argon2';
 import { randomBytes } from '@noble/hashes/utils';
 
@@ -17,6 +18,23 @@ export function deriveKeyFromPin(pin: string, salt: Uint8Array): Uint8Array {
     };
     const pinBytes = new TextEncoder().encode(pin);
     return argon2id(pinBytes, salt, params);
+}
+
+/**
+ * The same derivation in WebAssembly, about ten times faster, which is the
+ * difference between an unlock that is felt and one that is not. Anything that
+ * keeps it from running (a page without `wasm-unsafe-eval`, an old engine)
+ * falls back to the script version: same key, just slower.
+ */
+export async function deriveKeyFromPinFast(pin: string, salt: Uint8Array): Promise<Uint8Array> {
+    try {
+        return await argon2idWasm({
+            password: new TextEncoder().encode(pin), salt,
+            iterations: 3, memorySize: 65536, parallelism: 1, hashLength: KEY_SIZE, outputType: 'binary',
+        });
+    } catch {
+        return deriveKeyFromPin(pin, salt);
+    }
 }
 
 export function saltToBase64(salt: Uint8Array): string {
