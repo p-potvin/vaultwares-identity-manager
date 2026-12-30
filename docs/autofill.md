@@ -35,9 +35,12 @@ next render.
   first; the rest follow by favourite, then recency. Identities are not
   domain-scoped — a persona is meant to be reusable — so they are offered
   broadly rather than only where they were first used.
-- **Passkeys** appear as a notice only. A ceremony can only be started by the
-  site calling `navigator.credentials.get()`, so a clickable entry would promise
-  a sign-in the menu cannot perform. Conditional mediation would fix this.
+- **Passkeys**, first in the list, when the site asks for them in its sign-in
+  field (conditional mediation). Without that request a row would promise a
+  sign-in the menu cannot perform. See `docs/passkeys.md`.
+
+A login saved for a subdomain is offered there and below. One saved for the main
+domain is offered on every subdomain, after that subdomain's own.
 
 The menu renders in a closed shadow root so page CSS cannot break it and page
 scripts cannot read the labels. Arrow keys move, Enter picks, Escape dismisses.

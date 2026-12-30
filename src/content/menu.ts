@@ -6,7 +6,7 @@
  * left vault labels readable by page scripts. A shadow root fixes both.
  */
 
-import { TOKENS, el, openSurface } from './tokens';
+import { TOKENS, el, openSurface, mountSurface } from './tokens';
 import { t } from '../i18n/strings';
 
 export interface MenuEntry {
@@ -152,7 +152,7 @@ export function showMenu(options: MenuOptions): void {
     };
     // Opens with the whole list: a value the browser prefilled is not a search.
     render('');
-    document.documentElement.appendChild(host);
+    mountSurface(host);
 
     /*
      * The menu is re-placed when its own box settles (a fallback font swaps

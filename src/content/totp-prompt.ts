@@ -3,7 +3,7 @@
  * short notice that a code was put on the clipboard.
  */
 
-import { CARD_STYLE, TOKENS, el, mark, onPress, openSurface } from './tokens';
+import { CARD_STYLE, TOKENS, el, mark, onPress, openSurface, mountSurface } from './tokens';
 import { generateTotpCode, getTotpRemainingSeconds, type TotpParams } from '../utils/totp';
 import { t } from '../i18n/strings';
 
@@ -83,7 +83,7 @@ export function showTotpPrompt({ accountLabel, totp, onFill, onDismiss }: TotpPr
         left.className = seconds <= 5 ? 'soon' : '';
     };
     draw();
-    document.documentElement.appendChild(host);
+    mountSurface(host);
     timer = setInterval(draw, 1000);
 
     onPress(close, () => { dismissTotpPrompt(); onDismiss?.(); });
@@ -111,6 +111,6 @@ export async function copyWithNotice(value: string, message: string): Promise<vo
     notice.setAttribute('role', 'status');
     notice.append(mark(18), el('span', '', message));
     root.appendChild(notice);
-    document.documentElement.appendChild(host);
+    mountSurface(host);
     setTimeout(() => host.remove(), 2500);
 }

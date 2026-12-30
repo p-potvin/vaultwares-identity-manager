@@ -4,7 +4,7 @@
  * One button, moved to whichever field is in use, rather than one per field:
  * a page full of forms would otherwise carry dozens of tracked overlays.
  */
-import { TOKENS, el, mark, openSurface } from './tokens';
+import { TOKENS, el, mark, openSurface, mountSurface } from './tokens';
 import { t } from '../i18n/strings';
 
 const HOST_ID = 'vw-field-icon';
@@ -52,7 +52,7 @@ export function showFieldIcon(field: HTMLInputElement, onOpen: () => void): void
     button.addEventListener('mousedown', event => event.preventDefault());
     button.addEventListener('click', event => { if (event.isTrusted) onOpen(); });
 
-    document.documentElement.appendChild(host);
+    mountSurface(host);
     place();
     const drift = setInterval(place, 300);
     window.addEventListener('scroll', place, true);

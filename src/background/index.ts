@@ -7,6 +7,7 @@ import { getEncryptedItems, saveEncryptedItems, saveEncryptedItem, mutateEncrypt
 // chunk loader, and an MV3 service worker has no `document`: on Chrome every
 // handler that used one failed with "document is not defined" (page matches)
 // or never answered (save prompt).
+import { siteStrength } from '../utils/items';
 import { matchStrength, MATCH_NONE, MATCH_EXACT, normalizeDomain, getFullDomain, getRegistrableDomain, normalizeStoredUrl } from '../utils/domain';
 import { withFolder } from '../utils/items';
 import { getEncryptedIdentities, saveEncryptedIdentity, deleteEncryptedIdentity, replaceAllEncryptedIdentities, encryptIdentity, decryptIdentity } from '../utils/identity-storage';
@@ -16,7 +17,7 @@ import { generateIdentity as generateIdentityApi } from '../api/generation';
 import { fetchAccountKey, putAccountKey, getIdentityVaultId, fetchSealedKeychain, putSealedKeychain, fetchWhoami, fetchDevices } from '../api/warden';
 import { buildEnrollment, validateMasterPassword, type EnrollmentState } from '../crypto/enrollment';
 import { openAccountKeyBlob, openPortableKeychain, fromPortableKeychain } from '../crypto/account-key';
-import { prepareCeremony, performCreate, performGet, WebAuthnError, type PasskeyRecord, type VaultAccess } from '../webauthn/service';
+import { prepareCeremony, performCreate, performGet, isRelatedRpId, WebAuthnError, type PasskeyRecord, type VaultAccess } from '../webauthn/service';
 import type { SerializedCreationOptions, SerializedRequestOptions } from '../webauthn/types';
 import { localStore, sessionStore } from '../platform/store';
 import { PASSWORD_HISTORY_LIMIT } from '../types';
@@ -239,6 +240,19 @@ async function openVaultTab(query = ''): Promise<void> {
     await chrome.tabs.create({ url });
 }
 
+/** The page that sent the user here to unlock, so they land back on it. */
+const RETURN_TAB_KEY = 'vw_return_tab';
+const RETURN_TAB_TTL_MS = 5 * 60 * 1000;
+
+async function returnToWaitingTab(): Promise<void> {
+    const waiting = (await chrome.storage.session.get(RETURN_TAB_KEY))[RETURN_TAB_KEY] as { tabId: number; at: number } | undefined;
+    if (!waiting) return;
+    await chrome.storage.session.remove(RETURN_TAB_KEY);
+    if (Date.now() - waiting.at > RETURN_TAB_TTL_MS) return;
+    const tab = await chrome.tabs.update(waiting.tabId, { active: true }).catch(() => undefined);
+    if (tab?.windowId !== undefined) await chrome.windows.update(tab.windowId, { focused: true });
+}
+
 /* ------------------------------------------------------- toolbar cue */
 
 let badgeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -396,6 +410,7 @@ async function handleUnlock(payload: { pin: string }): Promise<MessageResponse> 
             }
             await setCachedMasterKey(masterKey);
             await resetLockTimer();
+            void returnToWaitingTab();
             void updateTabBadge();
             // Someone is about to look at the vault: make sure it is current.
             void syncIfStale(30_000);
@@ -802,34 +817,33 @@ async function handleGetPageMatches(payload: { url: string }): Promise<MessageRe
         // outside the ciphertext — so a 1,650-item vault scores in
         // milliseconds instead of decrypting every login per badge update.
         const used = await getLastUsed();
-        const scored: { enc: EncryptedVaultItem; strength: number }[] = [];
+        const near: EncryptedVaultItem[] = [];
 
         for (const enc of items) {
             if (enc.deletedAt) continue;
             const meta = enc.envelope.metadata;
             if (meta.trashedAt) continue;
             const sites = [meta.url || meta.domain, ...(meta.urls ?? [])];
-            const strength = Math.max(MATCH_NONE, ...sites.map(site => (site ? matchStrength(site, payload.url) : MATCH_NONE)));
-            if (strength > MATCH_NONE) scored.push({ enc, strength });
+            if (sites.some(site => site && matchStrength(site, payload.url) > MATCH_NONE)) near.push(enc);
         }
-
-        scored.sort((a, b) => {
-            if (a.strength !== b.strength) return b.strength - a.strength;
-            const recency = (enc: EncryptedVaultItem) => used[enc.id] ?? enc.envelope.lastUsedAt ?? '';
-            return recency(b.enc).localeCompare(recency(a.enc));
-        });
 
         // Only the matches get opened — a handful, not the whole vault.
-        const matches: VaultItem[] = [];
-        for (const s of scored) {
+        const matches: { item: VaultItem; strength: number }[] = [];
+        for (const enc of near) {
             try {
-                matches.push(withLastUsed(openItem(s.enc, kemSecretKey, sigKp.publicKey), used));
+                const item = withLastUsed(openItem(enc, kemSecretKey, sigKp.publicKey), used);
+                // Items saved before the full address was kept in the clear
+                // carry only the main domain there, which would offer them on
+                // every sibling subdomain. The item itself knows better.
+                const strength = siteStrength(item, payload.url);
+                if (strength > MATCH_NONE) matches.push({ item, strength });
             } catch (e) {
-                console.error('Failed to decrypt item:', s.enc.id, e);
+                console.error('Failed to decrypt item:', enc.id, e);
             }
         }
+        matches.sort((a, b) => b.strength - a.strength || (b.item.lastUsedAt ?? '').localeCompare(a.item.lastUsedAt ?? ''));
 
-        return { success: true, data: matches };
+        return { success: true, data: matches.map(match => match.item) };
     } catch (e) {
         return { success: false, error: (e as Error).message };
     }
@@ -1090,17 +1104,29 @@ function handleUpdateItemLastUsed(payload: { itemId: string }): Promise<MessageR
  * Vault surface handed to the passkey service. Reuses the same envelope path as
  * every other item, so passkeys are encrypted, synced, and locked identically.
  */
+/** Live passkeys that could be for this site. Items without a name in the clear stay in. */
+async function passkeysNear(rpId: string): Promise<EncryptedVaultItem[]> {
+    return (await getEncryptedItems()).filter(({ deletedAt, envelope }) =>
+        !deletedAt && !envelope.metadata.trashedAt && envelope.itemType === 'passkey'
+        && (!envelope.metadata.domain || isRelatedRpId(rpId, envelope.metadata.domain)));
+}
+
 const passkeyVaultAccess: VaultAccess = {
+    mayHavePasskey: async (rpId, exact) => (await passkeysNear(rpId))
+        .some(({ envelope: { metadata } }) => !exact || !metadata.domain || metadata.domain.toLowerCase() === rpId.toLowerCase()),
+
     isUnlocked: async () => (await getCachedMasterKey()) !== null,
 
-    listPasskeys: async (): Promise<PasskeyRecord[]> => {
+    listPasskeys: async (rpId): Promise<PasskeyRecord[]> => {
         const kemSecretKey = await unlockedKemKey();
         const sigKp = await getSigKeyPair();
         if (!kemSecretKey || !sigKp) return [];
 
         const records: PasskeyRecord[] = [];
-        for (const enc of await getEncryptedItems()) {
-            if (enc.deletedAt || enc.envelope.metadata.trashedAt || enc.envelope.itemType !== 'passkey') continue;
+        const used = await getLastUsed();
+        const near = (await passkeysNear(rpId))
+            .sort((a, b) => (used[b.id] ?? b.envelope.lastUsedAt ?? '').localeCompare(used[a.id] ?? a.envelope.lastUsedAt ?? ''));
+        for (const enc of near) {
             try {
                 const item = openItem(enc, kemSecretKey, sigKp.publicKey);
                 records.push({ itemId: item.id, passkey: item.data as PasskeyItem });
@@ -1133,15 +1159,19 @@ async function handleWebAuthnPrepare(payload: {
     kind: 'create' | 'get';
     origin: string;
     options: SerializedCreationOptions | SerializedRequestOptions;
+    conditional?: boolean;
 }): Promise<MessageResponse> {
     try {
         const settings = await getSettings();
+        // Offering a passkey in the field needs the menu, so it follows autofill.
+        const menuOff = payload.conditional && payload.kind === 'get'
+            && (!settings.autoFillEnabled || !settings.autoDetectEnabled || isExcluded(settings, payload.origin));
         const result = await prepareCeremony(
             payload.kind,
             payload.origin,
             payload.options,
             passkeyVaultAccess,
-            settings.passkeysEnabled,
+            settings.passkeysEnabled && !menuOff,
         );
         return { success: true, data: result };
     } catch (e) {
@@ -1151,6 +1181,7 @@ async function handleWebAuthnPrepare(payload: {
 
 async function handleWebAuthnCreate(payload: {
     origin: string;
+    crossOrigin?: boolean;
     options: SerializedCreationOptions;
 }): Promise<MessageResponse> {
     try {
@@ -1158,7 +1189,7 @@ async function handleWebAuthnCreate(payload: {
         if (!settings.passkeysEnabled) {
             return { success: false, error: 'Passkeys are disabled in VaultWares settings', errorName: 'NotAllowedError' };
         }
-        const result = await performCreate(payload.origin, payload.options, passkeyVaultAccess);
+        const result = await performCreate(payload.origin, payload.options, passkeyVaultAccess, payload.crossOrigin);
         return { success: true, data: result };
     } catch (e) {
         return webAuthnFailure(e);
@@ -1167,6 +1198,7 @@ async function handleWebAuthnCreate(payload: {
 
 async function handleWebAuthnGet(payload: {
     origin: string;
+    crossOrigin?: boolean;
     options: SerializedRequestOptions;
     credentialId?: string;
 }): Promise<MessageResponse> {
@@ -1180,6 +1212,7 @@ async function handleWebAuthnGet(payload: {
             payload.options,
             passkeyVaultAccess,
             payload.credentialId,
+            payload.crossOrigin,
         );
         return { success: true, data: result };
     } catch (e) {
@@ -1255,8 +1288,8 @@ async function handleFindLoginForSave(payload: {
 
         for (const enc of await getEncryptedItems()) {
             if (enc.deletedAt || enc.envelope.metadata.trashedAt || enc.envelope.itemType !== 'login') continue;
-            // Registrable-domain prefilter from cleartext metadata (cheap, no
-            // decryption), then an exact host match below. Exact only: this
+            // Prefilter from cleartext metadata (cheap, no decryption), then an
+            // exact host match before an update is offered. Exact only: this
             // answer decides which item an "update password" overwrites, and a
             // form on attacker.example.com must not be able to replace the
             // password saved for example.com.
@@ -1266,9 +1299,8 @@ async function handleFindLoginForSave(payload: {
 
             const item = openItem(enc, kemSecretKey, sigKp.publicKey);
             const login = item.data as LoginItem;
-            const exact = [meta.url, meta.domain, login.url, ...(meta.urls ?? [])]
-                .some(v => !!v && matchStrength(v, payload.url) === MATCH_EXACT);
-            if (!exact) continue;
+            const strength = siteStrength(item, payload.url);
+            if (strength === MATCH_NONE) continue;
 
             // An empty submitted identifier matches nothing: a password-only
             // form must not be treated as an update of a login with no email.
@@ -1277,7 +1309,8 @@ async function handleFindLoginForSave(payload: {
                 .filter(Boolean);
             if (!username || !identifiers.includes(username)) continue;
 
-            // Same identifier and same password: already saved, nothing to ask.
+            // Same identifier and same password: already saved, nothing to ask,
+            // whether for this host or for the domain above it.
             if (login.password === payload.password) {
                 return {
                     success: true,
@@ -1290,6 +1323,7 @@ async function handleFindLoginForSave(payload: {
             }
 
             // Same identifier, new password: candidate for the update prompt.
+            if (strength !== MATCH_EXACT) continue;
             candidateUpdateItem = { id: item.id };
         }
 
@@ -1582,7 +1616,11 @@ async function vetPageMessage(message: Message, sender: chrome.runtime.MessageSe
         return { success: true, data: settingsForPage(await getSettings(), sender.url) };
     }
     if (SITE_MESSAGES.has(message.type)) message.payload = { ...message.payload, url: sender.url };
-    if (message.type.startsWith('WEBAUTHN_')) message.payload = { ...message.payload, origin: new URL(sender.url).origin };
+    if (message.type.startsWith('WEBAUTHN_')) {
+        const { origin } = new URL(sender.url);
+        const top = sender.frameId ? sender.tab?.url : undefined;
+        message.payload = { ...message.payload, origin, crossOrigin: !!top && new URL(top).origin !== origin };
+    }
     if (message.type === 'SAVE_LOGIN_FROM_PAGE') {
         // Often answered on the page after the sign-in page, so the site is the
         // one recorded at submit, never one the page names.
@@ -1750,6 +1788,9 @@ chrome.runtime.onMessage.addListener((message: Message, sender, sendResponse) =>
                 response = await handleWebAuthnGet(message.payload);
                 break;
             case 'OPEN_VAULT_UNLOCK':
+                if (!fromOwnPage && sender.tab?.id !== undefined) {
+                    await chrome.storage.session.set({ [RETURN_TAB_KEY]: { tabId: sender.tab.id, at: Date.now() } });
+                }
                 await openVaultTab('?action=unlock');
                 response = { success: true };
                 break;

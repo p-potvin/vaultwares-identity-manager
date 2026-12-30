@@ -52,6 +52,15 @@ try {
     check('every word has to match', found('hydro marie') === 'Hydro-Québec', found('hydro marie'));
     check('passwords are not searched', found('secretword') === '');
 
+    /* which site an item is for */
+    const login = url => make(url, { url }, { metadata: { domain: 'vaultwares.ca' } });
+    const saved = ['vaultwares.ca', 'example.vaultwares.ca', 'subdomain.vaultwares.ca'].map(login);
+    const offered = page => saved.map(item => [item, items.siteStrength(item, page)]).filter(([, s]) => s > 0)
+        .sort((a, b) => b[1] - a[1]).map(([item]) => item.metadata.label ?? item.data.url).join();
+    check('a subdomain gets its own first, then the main domain', offered('https://example.vaultwares.ca/x') === 'example.vaultwares.ca,vaultwares.ca', offered('https://example.vaultwares.ca/x'));
+    check('its sibling does not see it', offered('https://subdomain.vaultwares.ca') === 'subdomain.vaultwares.ca,vaultwares.ca');
+    check('the main domain gets its own only', offered('https://www.vaultwares.ca') === 'vaultwares.ca');
+
     /* order */
     const now = new Date(2026, 5, 15, 12);
     const at = days => new Date(now.getTime() - days * 86_400_000).toISOString();

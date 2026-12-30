@@ -130,6 +130,20 @@ export function openSurface(id: string, css: string): { host: HTMLElement; root:
     return { host, root };
 }
 
+/**
+ * Puts a surface above everything the page can draw. A site's modal `<dialog>`
+ * sits in the browser's top layer and makes the rest of the page unclickable,
+ * so inside one is the only place a surface can be seen and used.
+ */
+export function mountSurface(host: HTMLElement): void {
+    const dialogs = document.querySelectorAll('dialog:modal');
+    (dialogs[dialogs.length - 1] ?? document.documentElement).appendChild(host);
+    if (dialogs.length > 0) {
+        host.popover = 'manual';
+        host.showPopover();
+    }
+}
+
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text = ''): HTMLElementTagNameMap[K] {
     const element = document.createElement(tag);
     if (className) element.className = className;

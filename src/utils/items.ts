@@ -6,7 +6,7 @@ import type {
     VaultItem, VaultItemMetadata, ItemType, LoginItem, CardItem, AddressItem, TotpItem, PasskeyItem, NoteItem,
 } from '../types';
 import { loginIdentifier } from '../types';
-import { getHost, getRegistrableDomain } from './domain';
+import { getHost, getRegistrableDomain, matchStrength, MATCH_NONE } from './domain';
 import { measurePasswordStrength } from './password-generator';
 import { readTotp, type TotpParams } from './totp';
 
@@ -32,6 +32,14 @@ export function sitesOf(item: VaultItem): string[] {
     if (item.itemType !== 'login') return [];
     const { url, urls } = item.data as LoginItem;
     return [url || item.metadata.domain || '', ...(urls ?? [])].filter(Boolean);
+}
+
+/**
+ * How well an item fits a page. A site saved with a subdomain is for that
+ * subdomain alone (and what is under it); one saved without is for all of them.
+ */
+export function siteStrength(item: VaultItem, pageUrl: string): number {
+    return Math.max(MATCH_NONE, ...sitesOf(item).map(site => matchStrength(site, pageUrl)));
 }
 
 export function totpOf(item: VaultItem): TotpParams | null {

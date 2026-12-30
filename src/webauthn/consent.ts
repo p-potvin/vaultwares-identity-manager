@@ -10,7 +10,7 @@
  * extension's own UI and this prompt waits for the unlock.
  */
 
-import { TOKENS, HOST_RESET, baseStyle, mark } from '../content/tokens';
+import { TOKENS, HOST_RESET, baseStyle, mark, mountSurface } from '../content/tokens';
 import { t } from '../i18n/strings';
 import type { CeremonySummary } from './types';
 
@@ -33,11 +33,12 @@ export interface ConsentRequest {
     /** Ceremony deadline in ms; the prompt self-cancels when it passes. */
     timeoutMs: number;
     onUnlockRequested: () => void;
-    /** Resolves true once the vault reports unlocked. */
-    waitForUnlock: () => Promise<boolean>;
+    /** Resolves with what the vault holds once it is unlocked, or null if it was not. */
+    waitForUnlock: () => Promise<{ summary: CeremonySummary; accounts: ConsentAccount[] } | null>;
 }
 
 const HOST_ID = 'vw-passkey-consent';
+let activeConsent: (() => void) | null = null;
 
 function styleSheet(): string {
     return `
@@ -210,7 +211,7 @@ function initials(value: string): string {
  * Escape, on backdrop click, and when the ceremony timeout elapses.
  */
 export function requestConsent(request: ConsentRequest): Promise<ConsentDecision> {
-    document.getElementById(HOST_ID)?.remove();
+    activeConsent?.();
 
     const host = document.createElement('div');
     host.id = HOST_ID;
@@ -236,6 +237,7 @@ export function requestConsent(request: ConsentRequest): Promise<ConsentDecision
 
         const cleanup = () => {
             clearTimeout(timeoutHandle);
+            activeConsent = null;
             document.removeEventListener('keydown', onKeyDown, true);
             host.remove();
         };
@@ -299,9 +301,16 @@ export function requestConsent(request: ConsentRequest): Promise<ConsentDecision
                 unlockBtn.addEventListener('click', () => {
                     request.onUnlockRequested();
                     render(true, true);
-                    void request.waitForUnlock().then(unlocked => {
+                    void request.waitForUnlock().then(vault => {
                         if (settled) return;
-                        if (unlocked) render(false, false);
+                        if (!vault) { settle({ action: 'cancel' }); return; }
+                        request.summary = vault.summary;
+                        request.accounts = vault.accounts;
+                        selectedCredentialId = vault.accounts[0]?.credentialId;
+                        // Locked, only the site was known. Nothing usable: the
+                        // browser's turn.
+                        if (request.kind === 'get' && vault.accounts.length === 0) settle({ action: 'fallback' });
+                        else render(false, false);
                     });
                 });
 
@@ -310,9 +319,14 @@ export function requestConsent(request: ConsentRequest): Promise<ConsentDecision
                 cancelBtn.textContent = t('passkeyCancel');
                 cancelBtn.addEventListener('click', () => settle({ action: 'cancel' }));
 
+                const browserBtn = document.createElement('button');
+                browserBtn.className = 'secondary';
+                browserBtn.textContent = t('passkeyUseBrowser');
+                browserBtn.addEventListener('click', () => settle({ action: 'fallback' }));
+
                 const actions = document.createElement('div');
                 actions.className = 'actions';
-                actions.append(unlockBtn, cancelBtn);
+                actions.append(unlockBtn, browserBtn, cancelBtn);
                 card.appendChild(actions);
 
                 if (waiting) {
@@ -457,11 +471,14 @@ export function requestConsent(request: ConsentRequest): Promise<ConsentDecision
             (approve && !approve.disabled ? approve : firstAccount ?? fallback).focus();
         };
 
+        activeConsent = () => settle({ action: 'cancel' });
+        // On the page before it is drawn: a button that is not cannot take the focus.
+        mountSurface(host);
         render(request.locked, false);
-        document.documentElement.appendChild(host);
     });
 }
 
+/** Takes the prompt down when the page gives up waiting. */
 export function dismissConsent(): void {
-    document.getElementById(HOST_ID)?.remove();
+    activeConsent?.();
 }

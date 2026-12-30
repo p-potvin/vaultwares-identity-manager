@@ -3,7 +3,7 @@ import { Upload, Download, AlertCircle, Check, Loader2, FileText, X } from 'luci
 import { t } from '../i18n/strings';
 import { send } from '../ui/bridge';
 import { TYPE_NAME } from '../ui/parts';
-import { parseImportInput, markDuplicates, type ImportCandidate, type ParsedImport } from '../utils/import';
+import { parseImportInput, markDuplicates, ENCRYPTED_EXPORT, type ImportCandidate, type ParsedImport } from '../utils/import';
 import { isTrashed } from '../utils/items';
 import { downloadVaultCsv } from '../utils/export';
 import { loginIdentifier } from '../types';
@@ -11,6 +11,10 @@ import type { LoginItem, CardItem, AddressItem, NoteItem, PasskeyItem, VaultItem
 
 /** Each batch is sealed and written in one go, so progress still moves on a large vault. */
 const IMPORT_BATCH = 50;
+
+/** Everything but what is saved already with nothing to add. */
+const worthwhile = (candidates: ImportCandidate[]): Set<number> =>
+    new Set(candidates.map((c, i) => (c.duplicateOfId && !c.fills ? -1 : i)).filter(i => i >= 0));
 
 /**
  * Import from another password manager.
@@ -56,12 +60,13 @@ export function ImportPanel({ existingItems, onImported }: {
             setParsed(result);
             setCandidates(marked);
             // Duplicates start unticked: re-importing after adding entries by
-            // hand is normal, and silently doubling them is not helpful.
-            setSelected(new Set(marked.map((c, i) => (c.duplicateOfId ? -1 : i)).filter(i => i >= 0)));
+            // hand is normal, and silently doubling them is not helpful. One that
+            // completes a saved login stays ticked.
+            setSelected(worthwhile(marked));
         } catch (e) {
             setParsed(null);
             setCandidates([]);
-            setError((e as Error).message);
+            setError((e as Error).message === ENCRYPTED_EXPORT ? t('importEncrypted') : (e as Error).message);
         }
     };
 
@@ -81,13 +86,23 @@ export function ImportPanel({ existingItems, onImported }: {
 
         let saved = 0;
         let failure = '';
-        for (let at = 0; at < chosen.length; at += IMPORT_BATCH) {
-            const batch = chosen.slice(at, at + IMPORT_BATCH)
+        const added = chosen.filter(candidate => !candidate.fills);
+        for (const { duplicateOfId, fills } of chosen) {
+            const item = fills && existingItems.find(existing => existing.id === duplicateOfId);
+            if (!item) continue;
+            const reply = await send('UPDATE_ITEM', { id: item.id, data: { ...item.data, ...fills }, metadata: item.metadata });
+            if (!reply.success) { failure = reply.error ?? t('importFailed'); break; }
+            saved += 1;
+            setProgress({ done: saved, total: chosen.length });
+        }
+        const completed = saved;
+        for (let at = 0; at < added.length && !failure; at += IMPORT_BATCH) {
+            const batch = added.slice(at, at + IMPORT_BATCH)
                 .map(({ itemType, data, metadata }) => ({ itemType, data, metadata }));
             const reply = await send<VaultItem[]>('CREATE_ITEMS', { items: batch });
             if (!reply.success) { failure = reply.error ?? t('importFailed'); break; }
             saved += reply.data?.length ?? 0;
-            setProgress({ done: at + batch.length, total: chosen.length });
+            setProgress({ done: completed + at + batch.length, total: chosen.length });
         }
         setError(failure);
 
@@ -191,7 +206,7 @@ export function ImportPanel({ existingItems, onImported }: {
                             {t('selectNone')}
                         </button>
                         <button
-                            onClick={() => setSelected(new Set(candidates.map((c, i) => (c.duplicateOfId ? -1 : i)).filter(i => i >= 0)))}
+                            onClick={() => setSelected(worthwhile(candidates))}
                             className="text-t-dim hover:text-t-ink"
                         >
                             {t('skipDuplicates')}
@@ -216,7 +231,7 @@ export function ImportPanel({ existingItems, onImported }: {
                                 </span>
                                 {candidate.duplicateOfId && (
                                     <span className="flex-shrink-0 text-[12px] text-t-warning border border-t-line rounded-full px-2 py-0.5">
-                                        {t('alreadySaved')}
+                                        {t(candidate.fills ? 'importCompletes' : 'alreadySaved')}
                                     </span>
                                 )}
                             </label>

@@ -24,6 +24,7 @@ import { showFieldIcon, hideFieldIcon } from './field-icon';
 import { showSavePrompt } from './save-prompt';
 import { setPageTheme } from './tokens';
 import { showTotpPrompt, copyWithNotice, isTotpPromptOpen } from './totp-prompt';
+import { conditionalRequest, onConditionalOffer } from '../webauthn/conditional';
 import { t } from '../i18n/strings';
 // Static: a dynamic import() from a content script loads its chunk with a
 // <script> tag, which runs in the page's world rather than this one.
@@ -81,6 +82,7 @@ function send<T>(type: string, payload?: unknown): Promise<{ success: boolean; d
 let settings: VaultSettings | null = null;
 let forms: DetectedForm[] = [];
 const wiredFields = new WeakSet<HTMLInputElement>();
+const passkeyOpeners = new WeakMap<Element, () => void>();
 let iconIntroduced = false;
 /** Code boxes already answered, so closing the prompt is not undone by the next scan. */
 const codeOffered = new WeakSet<HTMLInputElement>();
@@ -184,13 +186,10 @@ const IDENTITY_ROLES: ReadonlySet<FieldRole> = new Set<FieldRole>([
     'street', 'city', 'state', 'zipCode', 'country',
 ]);
 
-/** Matches for this page, the one used last first: after a password step, that is the account being signed in to. */
+/** Matches for this page, ranked by the background: this exact host, then the domain above it, each by last use. */
 async function pageMatches(): Promise<{ matches: VaultItem[]; locked: boolean }> {
     const response = await send<VaultItem[]>('GET_PAGE_MATCHES', { url: window.location.href });
-    // The background ranks by how closely the site matches; the sort is stable,
-    // so items never used keep that order.
-    const matches = [...(response.data ?? [])].sort((a, b) => (b.lastUsedAt ?? '').localeCompare(a.lastUsedAt ?? ''));
-    return { matches, locked: !!response.locked };
+    return { matches: response.data ?? [], locked: !!response.locked };
 }
 
 function accountLabel(item: VaultItem): string {
@@ -200,7 +199,9 @@ function accountLabel(item: VaultItem): string {
 /** Offers the code for a page that asks for one. Quiet when there is none. */
 async function offerCode(field: HTMLInputElement): Promise<boolean> {
     const { matches } = await pageMatches();
-    const item = matches.find(candidate => totpOf(candidate));
+    // The one used last: after a password step, that is the account being signed in to.
+    const [item] = matches.filter(candidate => totpOf(candidate))
+        .sort((a, b) => (b.lastUsedAt ?? '').localeCompare(a.lastUsedAt ?? ''));
     const totp = item && totpOf(item);
     if (!totp || !field.isConnected) return false;
     showTotpPrompt({
@@ -248,6 +249,17 @@ async function openMenuFor(field: DetectedField): Promise<void> {
         wantsIdentity ? send<PageIdentity[]>('GET_PAGE_IDENTITIES', { url: window.location.href }) : null,
         wantsIdentifierSuggestions ? send<IdentifierSuggestion[]>('GET_IDENTIFIER_SUGGESTIONS') : null,
     ]);
+
+    // Passkeys the page is waiting for, picked here in one step.
+    const signIn = form.kind === 'payment' || locked ? null : conditionalRequest();
+    if (signIn?.locked) await signIn.refresh();
+    const passkeyEntries: MenuEntry[] = (signIn?.accounts ?? []).map(account => ({
+        id: `passkey:${account.credentialId}`,
+        label: account.userDisplayName || account.userName,
+        sublabel: account.userName !== account.userDisplayName ? account.userName : window.location.hostname,
+        badge: t('typePasskey'),
+        onChoose: () => signIn!.choose(account.credentialId),
+    }));
 
     const wanted = form.kind === 'payment' ? ['card'] : ['login'];
     const passkeys = matches.filter(item => item.itemType === 'passkey');
@@ -314,8 +326,8 @@ async function openMenuFor(field: DetectedField): Promise<void> {
     }
 
     const entries = settingPassword ? generated
-        : form.kind === 'signup' ? [...suggestionEntries, ...identityEntries, ...itemEntries]
-        : [...itemEntries, ...identityEntries];
+        : form.kind === 'signup' ? [...passkeyEntries, ...suggestionEntries, ...identityEntries, ...itemEntries]
+        : [...passkeyEntries, ...itemEntries, ...identityEntries];
 
     // Nothing to offer means nothing in the way.
     if (!locked && entries.length === 0) return;
@@ -452,6 +464,7 @@ function wireForm(form: DetectedForm): void {
         element.addEventListener('keydown', event => {
             if (event.key === 'ArrowDown' && !element.value && !isMenuOpen()) open();
         });
+        passkeyOpeners.set(element, open);
         // Already focused by the page before this script got here.
         if ((element.getRootNode() as Document | ShadowRoot).activeElement === element) { icon(); open(); }
     }
@@ -556,6 +569,12 @@ function observeDom(): void {
         }
     });
     observer.observe(document.documentElement, { childList: true, subtree: true });
+    // A sign-in box that was on the page all along and has just been shown adds
+    // nothing to it, so look again when a field we do not know gets the focus.
+    document.addEventListener('focusin', event => {
+        const field = event.composedPath()[0];
+        if (field instanceof HTMLInputElement && !wiredFields.has(field)) rescan();
+    });
 }
 
 /* ------------------------------------------------------------------- init */
@@ -566,6 +585,7 @@ async function init(): Promise<void> {
     if (!settings) return;
 
     setPageTheme(settings.theme);
+    onConditionalOffer(() => { if (document.activeElement) passkeyOpeners.get(document.activeElement)?.(); });
     rescan();
     observeDom();
     wireGlobalSubmitFallback();

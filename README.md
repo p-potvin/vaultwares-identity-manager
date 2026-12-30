@@ -16,20 +16,23 @@ extension never creates an account on your behalf.
   folders, pins, custom fields, several sites per login, previous passwords and
   a trash that can be undone. The popup and the vault page share one interface
   (`src/ui/`), in dark and light, English and Québec French.
-- **Password check.** Weak, reused and missing-2FA logins, worked out on the
-  device. Site icons come from the browser's own cache, never a web service.
+- **Password check.** Weak and reused passwords, and logins without 2FA on sites
+  known to offer it. Worked out on the device from what is in the vault. Site icons come from the browser's own cache, never a web service.
 
 - **Passkeys.** Replaces `navigator.credentials` to create and assert real
   WebAuthn credentials (ES256), with the private keys sealed in the vault. Every
   ceremony needs explicit consent, and the browser or a security key is always
   one click away.
 
-  Scope: modal registration and authentication ceremonies. Conditional mediation
-  (passkeys in the autofill dropdown), hybrid/cross-device transport, and
-  WebAuthn extensions are **not** implemented. The vault is local to one machine
-  — sync targets a `vault-warden` on the same host — so a passkey created here is
-  **not** available on your other devices. Design and open gaps:
-  `docs/passkeys.md`.
+  The vault comes before Windows Hello: it offers to save new passkeys, and
+  suggests saved ones in the sign-in field. A site it has nothing for goes
+  straight to the browser. Passkeys sync like every other item, so one created
+  here also works on the phone. Phone-by-QR sign-in and most WebAuthn extensions
+  are not implemented. Design and open gaps: `docs/passkeys.md`.
+- **Subdomains.** `one.example.com` and `two.example.com` each see their own
+  logins first, then those of `example.com`, never each other's.
+- **Import.** Proton Pass (ZIP, JSON or CSV), Bitwarden JSON, and browser or
+  spreadsheet CSV. Use Proton's ZIP: its CSV leaves passkeys out.
 - **Identities.** Personas are created and edited by hand; AI generation is an
   optional convenience over the same editor and is never required.
 - **Autofill.** Detects credential forms across shadow roots and late-rendered
@@ -67,3 +70,24 @@ After cloning, initialize the submodule:
 ```bash
 git submodule update --init --recursive
 ```
+
+Build it and load it, without changing the version:
+
+```bash
+npm ci
+npx webpack --mode production
+```
+
+- **Firefox**: `about:debugging` > *This Firefox* > *Load Temporary Add-on* >
+  `dist/manifest.json`. Firefox removes a temporary add-on **and its vault** when
+  it closes, so set a master password and sync first; after a restart, load it
+  again and restore with that password. To keep it installed, use the signed
+  package from addons.mozilla.org, or Firefox Developer Edition with
+  `xpinstall.signatures.required` set to `false`.
+- **Chrome**: `chrome://extensions` > *Developer mode* > *Load unpacked* > `dist/`.
+
+If another password manager handles passkeys (Proton Pass, for one), turn that
+off while testing: only one extension can answer a site.
+
+To run your own sync server on a Windows PC, follow *Set up on Windows* in the
+`vault-warden` README, then put its address in *Settings > Sync Server URL*.

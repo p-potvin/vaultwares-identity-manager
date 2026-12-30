@@ -122,7 +122,7 @@ Google Fonts `@import` (which also told Google every time the popup opened).
 > trash and restore, previous passwords, password check (without breach lookup),
 > generator history, site exclusions, keyboard shortcut, export and light theme
 > now exist. Still missing: hide-my-email aliases, sharing and secure links,
-> attachments, breach monitoring, context menu, passkeys in the autofill menu.
+> attachments, breach monitoring, context menu.
 
 Based on Proton Pass's public feature set; worth re-checking against the
 current release before planning.
@@ -132,7 +132,7 @@ current release before planning.
 | Inline field icon to open the dropdown | — | Menu opens on focus only |
 | Dropdown search / last-used order | ✅ (this branch) | |
 | Hide-my-email aliases on sign-up | — | Sign-up identifier suggestions added instead; aliases need a server |
-| Passkeys incl. autofill UI (conditional mediation) | Partial | Modal ceremonies only (`docs/passkeys.md`) |
+| Passkeys incl. autofill UI (conditional mediation) | ✅ | `docs/passkeys.md` |
 | Auto-copy TOTP after autofill | — | Easy follow-up now that autofill generates codes |
 | Full vault browsing, detail and edit in popup | ✅ logins (this branch) | Cards/notes/identities still open the vault |
 | Secure notes, custom fields, attachments | — | No note item type; no custom fields |

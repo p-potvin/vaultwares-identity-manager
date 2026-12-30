@@ -72,6 +72,30 @@ const PROTON_JSON = JSON.stringify({
                     data: { metadata: { name: 'Recovery codes', note: 'abc\ndef' }, type: 'note', content: {} },
                 },
                 {
+                    itemId: 'f',
+                    state: 1,
+                    data: {
+                        metadata: { name: 'Me', note: 'door code' },
+                        type: 'identity',
+                        extraFields: [],
+                        content: { fullName: 'Ada Lovelace', email: 'ada@example.com', city: 'London', extraPersonalDetails: [{ fieldName: 'Badge', type: 'text', data: { content: '42' } }] },
+                    },
+                },
+                {
+                    itemId: 'g',
+                    state: 1,
+                    data: {
+                        metadata: { name: 'Server key', note: 'prod' },
+                        type: 'sshKey',
+                        content: { publicKey: 'ssh-ed25519 AAA', privateKey: 'PRIVATE', sections: [{ sectionName: 'More', sectionFields: [{ fieldName: 'Host', type: 'text', data: { content: 'box' } }] }] },
+                    },
+                },
+                {
+                    itemId: 'h',
+                    state: 1,
+                    data: { metadata: { name: 'Steam', note: '' }, type: 'login', content: { itemUsername: 'ada@example.com', password: 'p', urls: ['https://a.example.com/'], totpUri: 'steam://ABCDE' } },
+                },
+                {
                     itemId: 'e',
                     state: 1,
                     data: { metadata: { name: 'An alias' }, type: 'alias', content: {} },
@@ -292,6 +316,12 @@ async function main() {
             && card.data.expiryMonth === '09' && card.data.expiryYear === '2030';
     })());
     check('proton: note imported as a note', proton.candidates.some(c => c.itemType === 'note' && c.data.text === 'abc\ndef'));
+    const fieldsOf = label => Object.fromEntries((proton.candidates.find(c => c.metadata.label === label)?.data.customFields ?? []).map(f => [f.name, `${f.type}:${f.value}`]));
+    check('proton: an identity keeps its email, own fields and note', JSON.stringify(fieldsOf('Me')) === JSON.stringify({ Email: 'text:ada@example.com', Badge: 'text:42', Note: 'text:door code' }), JSON.stringify(fieldsOf('Me')));
+    check('proton: an SSH key comes in whole, its private half hidden', JSON.stringify(fieldsOf('Server key')) === JSON.stringify({ 'Public key': 'text:ssh-ed25519 AAA', 'Private key': 'hidden:PRIVATE', Host: 'text:box' }), JSON.stringify(fieldsOf('Server key')));
+    const steam = proton.candidates.find(c => c.metadata.label === 'Steam');
+    check('proton: a 2FA key of an unknown kind is kept, not dropped', steam.data.totpSecret === 'steam://ABCDE', steam.data.totpSecret);
+    check('proton: an email typed as the username is the email', steam.data.email === 'ada@example.com' && steam.data.username === '');
     const again = markDuplicates(proton.candidates, proton.candidates.map((c, i) => ({ id: `x${i}`, ...c })));
     check('dedupe: importing the same file again flags every item', again.every(c => c.duplicateOfId),
         again.filter(c => !c.duplicateOfId).map(c => c.metadata.label).join());
@@ -349,6 +379,13 @@ async function main() {
     check('dedupe: existing record flagged', marked[0].duplicateOfId === 'existing-1', marked[0].duplicateOfId);
     check('dedupe: new record not flagged', marked[1].duplicateOfId === undefined);
 
+    check('dedupe: a saved login without a 2FA key is completed', marked[0].fills?.totpSecret === 'JBSWY3DPEHPK3PXP' && !('password' in marked[0].fills), JSON.stringify(marked[0].fills));
+
+    const spreadsheet = parseCsvExport('nom;url;courriel;utilisateur;motdepasse;notes\nBanque;https://b.example;ada@example.com;;"a;b";ok\n').candidates[0];
+    check('csv: semicolons, as a French spreadsheet saves', spreadsheet?.data.password === 'a;b' && spreadsheet.data.email === 'ada@example.com' && spreadsheet.data.notes === 'ok', JSON.stringify(spreadsheet?.data));
+    const firefox = parseCsvExport('"url","username","password","httpRealm","formActionOrigin","guid"\n"https://mail.example.com","ada@example.com","pw","","","{x}"\n').candidates[0];
+    check('csv: Firefox export, email in the email field', firefox?.data.email === 'ada@example.com' && firefox.data.url === 'mail.example.com', JSON.stringify(firefox?.data));
+
     /* --- failure modes ---------------------------------------------------- */
     let threw = '';
     try { parseCsvExport('just,some,columns\n1,2,3\n'); } catch (e) { threw = e.message; }
@@ -397,6 +434,10 @@ async function main() {
         check('zip: passkey userHandle carried through',
             Buffer.from(pk.userHandle, 'base64url').toString('utf8') === 'user-handle-16');
     }
+
+    let locked = '';
+    try { await parseImportInput('x.zip', new Uint8Array(buildZip([{ name: 'Proton Pass/data.pgp', data: Buffer.from('x') }]))); } catch (e) { locked = e.message; }
+    check('zip: a passphrase-protected export is named as such', locked === 'ENCRYPTED_EXPORT', locked);
 
     /* --- CSV export round-trip -------------------------------------------- */
     const exported = vaultItemsToCsv([{

@@ -6,7 +6,7 @@
  * locked out of an account a password manager just created for you.
  */
 
-import { CARD_STYLE, TOKENS, el, mark, onPress, openSurface } from './tokens';
+import { CARD_STYLE, TOKENS, el, mark, onPress, openSurface, mountSurface } from './tokens';
 import { t } from '../i18n/strings';
 
 const HOST_ID = 'vw-save-prompt';
@@ -96,7 +96,7 @@ export function showSavePrompt(options: SavePromptOptions): void {
     card.append(head, labelBox, userBox, actions);
     if (!update) card.appendChild(never);
     root.appendChild(card);
-    document.documentElement.appendChild(host);
+    mountSurface(host);
 
     // Gone after a while if ignored, but not while someone is editing it.
     let timer: ReturnType<typeof setTimeout>;

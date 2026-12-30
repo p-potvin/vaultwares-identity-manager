@@ -84,13 +84,26 @@ registration keeps one, since there is nothing to pick.
 **rpId is checked against the origin** (`isRpIdAllowed`). Without it any page
 could ask us to mint or assert a credential for another site — the exact attack
 WebAuthn's origin binding exists to stop. `notexample.com` cannot claim
-`example.com`, and a parent cannot claim a child's rpId.
+`example.com`, a parent cannot claim a child's rpId, and nobody can claim a
+suffix strangers share (`co.uk`, `github.io`).
 
-**The user can always escape to the browser.** Every prompt offers "use browser
-or security key", which returns the ceremony to the native implementation, and
-`passkeysEnabled: false` in settings hands over every ceremony without a prompt.
-Conditional mediation (passkey-in-autofill) is not implemented, so those
-requests are passed straight through rather than swallowed.
+**A passkey answers the exact rpId it was made for.** `one.example.com` does not
+see the passkeys of `two.example.com` or of `example.com`, because the site
+would reject them. A site on a subdomain that wants the main domain's passkey
+asks for that rpId itself. The one exception is a credential the site names by
+ID, which is looked for across the main domain.
+
+**The vault goes first, and steps aside silently.** Saving always asks. Signing
+in asks only when the vault has a passkey for that site; otherwise the browser
+(Windows Hello, a security key, a phone) gets the request with no prompt of ours
+in between. That works while locked too, since which site an item is for is not
+encrypted. Every prompt also offers "use browser or security key", and
+`passkeysEnabled: false` hands over everything.
+
+**Passkeys in the sign-in field** (conditional mediation). When a site asks for
+this, `bridge.ts` leaves the request in a slot that `content/index.ts` reads
+(`conditional.ts`), and the passkeys become the first rows of the autofill menu.
+Picking one is the consent. With nothing saved, the browser's own version runs.
 
 ## Firefox 128 minimum
 
@@ -100,20 +113,17 @@ against page scripts on strict sites, so the manifest requires 128+.
 
 ## Imported vs created credentials
 
-`PasskeyItem` predates this work and allowed hand-entered records. Those fields
-are still read so old items load, but only credentials with
-`createdByAuthenticator: true` are offered during a ceremony — an imported
-record has no usable PKCS#8 key and would produce a signature the relying party
-rejects, with nothing to tell the user why. The vault editor shows imported
-records with a warning and authenticator-created ones read-only.
+Passkeys imported from Proton Pass carry their private key and sign in like any
+other. Their IDs may be spelled in plain base64, so IDs are compared after being
+brought to one spelling (`canonicalId`). Hand-entered records from before the
+authenticator existed have no key; they still load, and are never offered.
 
 ## Verification
 
 `npm run test:webauthn` runs a relying party against the authenticator: it
 parses the attestation with an independently written CBOR decoder, imports the
 COSE key, and verifies 300 assertion signatures with WebCrypto, plus the rpId
-policy cases. 33/33 passing as of this commit, with DER lengths 69-72B all
-exercised.
+policy cases and which passkey answers which subdomain.
 
 Browser-side, `inject.ts` was driven through a full register-then-authenticate
 cycle in a real engine with a stub bridge; 20/20 checks including an end-to-end
@@ -121,14 +131,10 @@ RP verification of the returned credential.
 
 ## Not done yet
 
-- **Conditional mediation** (passkeys offered in the autofill dropdown).
-  Requires the browser to route the request to us without a modal, and a
-  different UI.
 - **Cross-device / hybrid transport** (scanning a QR to use a phone). We
   advertise `hybrid` in `getTransports()` because a synced vault credential is
   reachable from other devices *in principle*, but the transport itself is not
   implemented — see the multi-device blocker in `crypto-status.md`.
-- **Largeblob, PRF, and other extensions.** `getClientExtensionResults()`
-  returns `{}`.
+- **Largeblob, PRF, and other extensions.** Only `credProps` is answered.
 - **Credential deletion signalling.** Removing a passkey from the vault does not
   tell the relying party.

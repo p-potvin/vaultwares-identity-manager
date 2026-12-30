@@ -1540,9 +1540,17 @@ const STRINGS = {
         en: 'Import and export',
         qc: 'Importer et exporter',
     },
+    importCompletes: {
+        en: 'Completes a saved login',
+        qc: 'Complète un compte enregistré',
+    },
+    importEncrypted: {
+        en: 'This Proton Pass export is protected by a passphrase. Export again and choose the ZIP format without encryption.',
+        qc: 'Cet export Proton Pass est protégé par une phrase secrète. Exportez de nouveau en choisissant le format ZIP sans chiffrement.',
+    },
     importBody: {
-        en: 'Proton Pass (.zip, .json, .csv), Bitwarden, Chrome, LastPass and 1Password (.csv). The file is read on this device and never uploaded.',
-        qc: 'Proton Pass (.zip, .json, .csv), Bitwarden, Chrome, LastPass et 1Password (.csv). Le fichier est lu sur cet appareil et n’est jamais téléversé.',
+        en: 'Proton Pass (.zip, .json, .csv), Bitwarden, Chrome, LastPass and 1Password (.csv). For Proton Pass, use the ZIP: the CSV leaves out passkeys. The file is read on this device and never uploaded.',
+        qc: 'Proton Pass (.zip, .json, .csv), Bitwarden, Chrome, LastPass et 1Password (.csv). Pour Proton Pass, prenez le ZIP : le CSV ne contient pas les clés d’accès. Le fichier est lu sur cet appareil et n’est jamais téléversé.',
     },
     exportCsv: {
         en: 'Export the vault as CSV (not encrypted)',

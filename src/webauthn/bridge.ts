@@ -2,14 +2,13 @@
  * Content-script half of the WebAuthn bridge (isolated world, document_start).
  *
  * Sits between the page script, which can be hostile, and the background, which
- * holds the keys. Its job is to refuse to be a straight pipe: it re-derives the
- * origin from its own context rather than trusting the page's claim, and it
- * makes the user approve every ceremony before the background is asked to sign
- * anything.
+ * holds the keys. Its job is to refuse to be a straight pipe: the user approves
+ * every ceremony here before the background is asked to sign anything.
  */
 
 import { PAGE_SOURCE, CONTENT_SOURCE, type PageRequest, type PageReply } from './protocol';
 import { requestConsent, dismissConsent, type ConsentAccount } from './consent';
+import { offerConditional, withdrawConditional, type ConditionalRequest } from './conditional';
 import type {
     CeremonySummary,
     SerializedAssertionResponse,
@@ -27,6 +26,7 @@ const UNLOCK_POLL_MS = 700;
 interface PrepareResult {
     enabled: boolean;
     locked: boolean;
+    hasPasskey: boolean;
     summary: CeremonySummary;
     accounts: ConsentAccount[];
 }
@@ -56,6 +56,11 @@ function reply(message: PageReply): void {
 
 function fail(requestId: string, errorName: WebAuthnFailure['errorName'], message: string): void {
     reply({ source: CONTENT_SOURCE, requestId, status: 'error', error: { errorName, message } });
+}
+
+/** Hands the request to the browser, which then asks the way it always has. */
+function stepAside(requestId: string): void {
+    reply({ source: CONTENT_SOURCE, requestId, status: 'fallback' });
 }
 
 function clampTimeout(requested?: number): number {
@@ -89,111 +94,105 @@ function waitForUnlock(deadline: number): Promise<boolean> {
 
 /* --------------------------------------------------------------- ceremonies */
 
-const inFlight = new Set<string>();
+/** Requests the page is still waiting on, with what to undo if it stops. */
+const inFlight = new Map<string, () => void>();
 
-async function handleCeremony(request: PageRequest): Promise<void> {
+/** A frame from another site may only do this where the page around it allows it. */
+function frameMayAsk(kind: 'create' | 'get'): boolean {
+    try {
+        if (window.top!.location.origin === window.location.origin) return true;
+    } catch { /* another site's page around us */ }
+    const policy = (document as Document & { featurePolicy?: { allowsFeature(name: string): boolean } }).featurePolicy;
+    return policy?.allowsFeature(`publickey-credentials-${kind}`) ?? false;
+}
+
+async function complete(request: PageRequest, credentialId?: string): Promise<void> {
     const { requestId, kind } = request;
-    if (kind === 'abort') {
-        inFlight.delete(requestId);
-        dismissConsent();
-        return;
-    }
-    if (!request.options) {
-        fail(requestId, 'NotSupportedError', 'Missing publicKey options');
-        return;
-    }
-
-    // The page supplies an origin in its message, but a compromised page can
-    // lie about it. The content script's own location is authoritative and is
-    // what gets signed into clientDataJSON.
-    const origin = window.location.origin;
-    const timeoutMs = clampTimeout(request.options.timeout);
-    const deadline = Date.now() + timeoutMs;
-
-    inFlight.add(requestId);
-
-    const prepared = await sendToBackground<PrepareResult>('WEBAUTHN_PREPARE', {
-        kind,
-        origin,
-        options: request.options,
-    });
-
-    if (!inFlight.has(requestId)) return;
-
-    if (!prepared.success || !prepared.data) {
-        fail(requestId, prepared.errorName ?? 'NotAllowedError', prepared.error ?? 'VaultWares could not start the ceremony');
-        inFlight.delete(requestId);
-        return;
-    }
-
-    // Passkey handling switched off in settings: give the ceremony back to the
-    // browser rather than failing it.
-    if (!prepared.data.enabled) {
-        reply({ source: CONTENT_SOURCE, requestId, status: 'fallback' });
-        inFlight.delete(requestId);
-        return;
-    }
-
-    const decision = await requestConsent({
-        kind,
-        summary: prepared.data.summary,
-        accounts: prepared.data.accounts,
-        locked: prepared.data.locked,
-        timeoutMs,
-        onUnlockRequested: () => void sendToBackground('OPEN_VAULT_UNLOCK', {}),
-        waitForUnlock: async () => {
-            const unlocked = await waitForUnlock(deadline);
-            if (!unlocked) return false;
-            // Re-prepare: the account list was empty while locked.
-            const refreshed = await sendToBackground<PrepareResult>('WEBAUTHN_PREPARE', {
-                kind,
-                origin,
-                options: request.options,
-            });
-            if (refreshed.success && refreshed.data) {
-                prepared.data = refreshed.data;
-            }
-            return true;
-        },
-    });
-
-    if (!inFlight.has(requestId)) return;
-
-    if (decision.action === 'cancel') {
-        fail(requestId, 'NotAllowedError', 'The passkey request was cancelled.');
-        inFlight.delete(requestId);
-        return;
-    }
-    if (decision.action === 'fallback') {
-        reply({ source: CONTENT_SOURCE, requestId, status: 'fallback' });
-        inFlight.delete(requestId);
-        return;
-    }
-
-    const messageType = kind === 'create' ? 'WEBAUTHN_CREATE' : 'WEBAUTHN_GET';
     const result = await sendToBackground<SerializedAttestationResponse | SerializedAssertionResponse>(
-        messageType,
-        {
-            origin,
-            options: request.options as SerializedCreationOptions & SerializedRequestOptions,
-            credentialId: decision.credentialId,
-        },
+        kind === 'create' ? 'WEBAUTHN_CREATE' : 'WEBAUTHN_GET',
+        { options: request.options as SerializedCreationOptions & SerializedRequestOptions, credentialId },
     );
-
-    if (!inFlight.has(requestId)) return;
-    inFlight.delete(requestId);
-
+    if (!inFlight.delete(requestId)) return;
     if (!result.success || !result.data) {
         fail(requestId, result.errorName ?? 'NotAllowedError', result.error ?? 'VaultWares could not complete the ceremony');
         return;
     }
+    reply({ source: CONTENT_SOURCE, requestId, status: 'ok', result: result.data });
+}
 
-    reply({
-        source: CONTENT_SOURCE,
-        requestId,
-        status: 'ok',
-        result: result.data as never,
+/**
+ * The vault goes first and the browser second: whatever the vault has no part
+ * in (nothing saved for the site, passkeys turned off, a key type it does not
+ * make, a request the browser would refuse) is handed over without a word, so
+ * the user never dismisses our prompt to reach Windows Hello or a security key.
+ */
+async function handleCeremony(request: PageRequest): Promise<void> {
+    const { requestId, kind, conditional } = request;
+    if (kind === 'abort') {
+        const undo = inFlight.get(requestId);
+        inFlight.delete(requestId);
+        undo?.();
+        return;
+    }
+    const { options } = request;
+    if (!options || !frameMayAsk(kind)) {
+        stepAside(requestId);
+        return;
+    }
+
+    const timeoutMs = clampTimeout(options.timeout);
+    inFlight.set(requestId, () => {});
+    // The background signs for the origin the browser reports for this frame,
+    // never one named by the page.
+    const prepare = async (): Promise<PrepareResult | null> =>
+        (await sendToBackground<PrepareResult>('WEBAUTHN_PREPARE', { kind, options, conditional })).data ?? null;
+    const giveUp = () => { if (inFlight.delete(requestId)) stepAside(requestId); };
+
+    const prepared = await prepare();
+    if (!inFlight.has(requestId)) return;
+    if (!prepared?.enabled || (kind === 'get' && !prepared.hasPasskey)) { giveUp(); return; }
+
+    if (kind === 'get' && conditional) {
+        const offer: ConditionalRequest = {
+            accounts: prepared.accounts,
+            locked: prepared.locked,
+            refresh: async () => {
+                const fresh = await prepare();
+                if (!fresh || fresh.locked) return;
+                offer.locked = false;
+                offer.accounts = fresh.accounts;
+                if (!fresh.hasPasskey) { withdrawConditional(offer); giveUp(); }
+            },
+            choose: credentialId => { withdrawConditional(offer); void complete(request, credentialId).catch(giveUp); },
+        };
+        inFlight.set(requestId, () => withdrawConditional(offer));
+        offerConditional(offer);
+        return;
+    }
+    // A site adding a passkey on its own after a password sign-in is no reason
+    // to ask for the PIN.
+    if (conditional && prepared.locked) { giveUp(); return; }
+
+    inFlight.set(requestId, dismissConsent);
+    const decision = await requestConsent({
+        kind,
+        summary: prepared.summary,
+        accounts: prepared.accounts,
+        locked: prepared.locked,
+        timeoutMs,
+        onUnlockRequested: () => void sendToBackground('OPEN_VAULT_UNLOCK', {}),
+        waitForUnlock: async () => ((await waitForUnlock(Date.now() + timeoutMs)) ? prepare() : null),
     });
+    if (!inFlight.has(requestId)) return;
+
+    if (decision.action === 'cancel') {
+        inFlight.delete(requestId);
+        fail(requestId, 'NotAllowedError', 'The passkey request was cancelled.');
+    } else if (decision.action === 'fallback') {
+        giveUp();
+    } else {
+        await complete(request, decision.credentialId);
+    }
 }
 
 window.addEventListener('message', (event: MessageEvent) => {
@@ -202,9 +201,11 @@ window.addEventListener('message', (event: MessageEvent) => {
     if (!data || data.source !== PAGE_SOURCE) return;
     if (typeof data.requestId !== 'string') return;
 
-    void handleCeremony(data).catch(error => {
-        inFlight.delete(data.requestId);
+    // After an update this script outlives its extension and can only throw; the
+    // browser can still serve the page.
+    void handleCeremony(data).catch(() => {
+        if (!inFlight.delete(data.requestId)) return;
         dismissConsent();
-        fail(data.requestId, 'NotAllowedError', (error as Error).message);
+        stepAside(data.requestId);
     });
 });
