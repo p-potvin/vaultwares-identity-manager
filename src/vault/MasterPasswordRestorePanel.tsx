@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { KeyRound, Loader2, Check, Eye, EyeOff } from 'lucide-react';
 import { t } from '../i18n/strings';
+import { DEFAULT_SETTINGS } from '../types';
 
 /**
  * Bootstraps this browser from the master password enrolled on vault-warden.
@@ -17,10 +18,18 @@ export function MasterPasswordRestorePanel({
 }) {
     const [password, setPassword] = useState('');
     const [pin, setPin] = useState('');
+    // A fresh install has no settings page yet, so the server is chosen here.
+    const [server, setServer] = useState(DEFAULT_SETTINGS.syncServerUrl);
     const [reveal, setReveal] = useState(false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     const [doneMessage, setDoneMessage] = useState('');
+
+    useEffect(() => {
+        void chrome.runtime.sendMessage({ type: 'GET_SETTINGS' }).then((resp: { data?: { syncServerUrl?: string } }) => {
+            if (resp?.data?.syncServerUrl) setServer(resp.data.syncServerUrl);
+        });
+    }, []);
 
     const warm = variant === 'warm';
     const labelClass = warm
@@ -33,6 +42,8 @@ export function MasterPasswordRestorePanel({
     const submit = async () => {
         setBusy(true);
         setError('');
+        const syncServerUrl = server.trim().replace(/\/$/, '') || DEFAULT_SETTINGS.syncServerUrl;
+        await chrome.runtime.sendMessage({ type: 'SAVE_SETTINGS', payload: { syncServerUrl } });
         const resp = await chrome.runtime.sendMessage({
             type: 'BOOTSTRAP_FROM_MASTER_PASSWORD',
             payload: { password, pin: pin.trim() || undefined },
@@ -101,6 +112,16 @@ export function MasterPasswordRestorePanel({
                     className={inputClass}
                 />
             </div>
+            <label className="block">
+                <span className={labelClass}>{t('syncServerUrlLabel')}</span>
+                <input
+                    type="url"
+                    value={server}
+                    onChange={(e) => { setServer(e.target.value); setError(''); }}
+                    onKeyDown={(e) => e.key === 'Enter' && password && submit()}
+                    className={inputClass}
+                />
+            </label>
             {error && (
                 <p className={`text-xs ${warm ? 'text-t-alert' : 'text-t-alert'}`}>{error}</p>
             )}

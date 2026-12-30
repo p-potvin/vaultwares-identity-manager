@@ -27,7 +27,7 @@ extension never creates an account on your behalf.
   The vault comes before Windows Hello: it offers to save new passkeys, and
   suggests saved ones in the sign-in field. A site it has nothing for goes
   straight to the browser. Passkeys sync like every other item, so one created
-  here also works on the phone. Phone-by-QR sign-in and most WebAuthn extensions
+  here also signs in from the iPhone app; the mobile web page can only show it. Phone-by-QR sign-in and most WebAuthn extensions
   are not implemented. Design and open gaps: `docs/passkeys.md`.
 - **Subdomains.** `one.example.com` and `two.example.com` each see their own
   logins first, then those of `example.com`, never each other's.
@@ -81,7 +81,7 @@ npx webpack --mode production
 - **Firefox**: `about:debugging` > *This Firefox* > *Load Temporary Add-on* >
   `dist/manifest.json`. Firefox removes a temporary add-on **and its vault** when
   it closes, so set a master password and sync first; after a restart, load it
-  again and restore with that password. To keep it installed, use the signed
+  again and restore with that password and your server's address. To keep it installed, use the signed
   package from addons.mozilla.org, or Firefox Developer Edition with
   `xpinstall.signatures.required` set to `false`.
 - **Chrome**: `chrome://extensions` > *Developer mode* > *Load unpacked* > `dist/`.
