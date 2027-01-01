@@ -108,12 +108,6 @@ export function getFullDomain(input: string): string {
     return getHost(input);
 }
 
-export function getFaviconUrl(input: string): string {
-    const host = getHost(input);
-    if (!host) return '';
-    return `https://www.google.com/s2/favicons?domain=${host}&sz=64`;
-}
-
 export function getInitials(name: string): string {
     const parts = name.trim().split(/\s+/);
     if (parts.length >= 2 && parts[0] && parts[parts.length - 1]) {

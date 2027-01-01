@@ -104,24 +104,24 @@ export function SyncSettingsCard({
     const originPattern = originPatternFromUrl(url);
 
     return (
-        <div className="vw-card p-5 max-w-xl">
+        <div className="vw-card p-5">
             <div className="flex items-center gap-2 mb-1">
-                <Server className="w-4 h-4 text-vw-gold" />
-                <h3 className="text-sm font-semibold text-white">{t('syncSettingsTitle')}</h3>
+                <Server className="w-4 h-4 text-t-accent" />
+                <h3 className="text-sm font-semibold text-t-ink">{t('syncSettingsTitle')}</h3>
             </div>
-            <p className="text-xs text-vw-console-text-secondary mb-4">{t('syncSettingsSubtitle')}</p>
+            <p className="text-xs text-t-dim mb-4">{t('syncSettingsSubtitle')}</p>
 
             <div className="space-y-3">
                 <div>
                     <div className="flex items-center justify-between mb-1.5">
-                        <label className="block text-xs font-medium text-vw-console-text-secondary">
+                        <label className="block text-xs font-medium text-t-dim">
                             {t('syncServerUrlLabel')}
                         </label>
                         {url !== DEFAULT_SETTINGS.syncServerUrl && (
                             <button
                                 type="button"
                                 onClick={() => setUrl(DEFAULT_SETTINGS.syncServerUrl)}
-                                className="text-[11px] text-vw-gold hover:underline"
+                                className="text-[12px] text-t-accent hover:underline"
                             >
                                 {t('syncResetDefault')}
                             </button>
@@ -132,20 +132,20 @@ export function SyncSettingsCard({
                         value={url}
                         onChange={(e) => { setUrl(e.target.value); setConnResult(null); }}
                         placeholder={DEFAULT_SETTINGS.syncServerUrl}
-                        className="w-full px-3 py-2 bg-vw-console-surface border border-vw-console-border rounded-lg text-sm text-white font-mono focus:outline-none focus:border-vw-gold"
+                        className="w-full px-3 py-2 bg-t-surface border border-t-line rounded-xl text-sm text-t-ink font-mono focus:outline-none focus:border-t-accent"
                     />
-                    <p className="text-[11px] text-vw-console-text-secondary/60 mt-1">
+                    <p className="text-[12px] text-t-dim mt-1">
                         {t('syncServerUrlHint', { url: DEFAULT_SETTINGS.syncServerUrl })}
                     </p>
                 </div>
 
                 {hasPermission === false && originPattern && (
-                    <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-lg border border-vw-signal-warning/40 bg-vw-signal-warning/10 text-xs text-vw-signal-warning">
+                    <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-xl border border-t-line bg-t-raised text-xs text-t-warning">
                         <span>{t('syncPermissionMissing', { origin: originPattern })}</span>
                         <button
                             type="button"
                             onClick={grantPermission}
-                            className="flex-shrink-0 px-2.5 py-1 bg-vw-gold text-vw-console-bg rounded font-medium hover:bg-[#C69431] flex items-center gap-1"
+                            className="flex-shrink-0 px-2.5 py-1 bg-t-accent-fill text-t-on-accent rounded font-medium hover:brightness-105 flex items-center gap-1"
                         >
                             <ShieldCheck className="w-3.5 h-3.5" />
                             {t('syncGrantPermission')}
@@ -154,10 +154,10 @@ export function SyncSettingsCard({
                 )}
 
                 {connResult && (
-                    <div className={`flex items-start gap-2 px-3 py-2 rounded-lg border text-xs ${
+                    <div className={`flex items-start gap-2 px-3 py-2 rounded-xl border text-xs ${
                         connResult.ok
-                            ? 'border-vw-signal-online/40 bg-vw-signal-online/10 text-vw-signal-online'
-                            : 'border-vw-signal-alert/40 bg-vw-signal-alert/10 text-vw-signal-alert'
+                            ? 'border-t-line bg-t-raised text-t-online'
+                            : 'border-t-line bg-t-raised text-t-alert'
                     }`}>
                         {connResult.ok
                             ? <Check className="w-4 h-4 flex-shrink-0 mt-px" />
@@ -167,7 +167,7 @@ export function SyncSettingsCard({
                 )}
 
                 {syncStatus && (syncStatus.state === 'ok' || syncStatus.state === 'error') && (
-                    <p className={`text-[11px] ${syncStatus.state === 'error' ? 'text-vw-signal-alert' : 'text-vw-console-text-secondary'}`}>
+                    <p className={`text-[12px] ${syncStatus.state === 'error' ? 'text-t-alert' : 'text-t-dim'}`}>
                         {syncStatus.state === 'error'
                             ? syncStatus.error
                             : syncStatus.foreign > 0
@@ -188,7 +188,7 @@ export function SyncSettingsCard({
                         type="button"
                         onClick={saveAndTest}
                         disabled={testing || !url.trim()}
-                        className="flex-1 py-2 px-3 bg-vw-gold text-vw-console-bg rounded-lg text-xs font-medium hover:bg-[#C69431] disabled:opacity-50 flex items-center justify-center gap-1.5"
+                        className="flex-1 py-2 px-3 bg-t-accent-fill text-t-on-accent rounded-xl text-xs font-medium hover:brightness-105 disabled:opacity-50 flex items-center justify-center gap-1.5"
                     >
                         {testing && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                         {t('syncSaveAndTest')}
@@ -197,7 +197,7 @@ export function SyncSettingsCard({
                         type="button"
                         onClick={onSync}
                         disabled={syncing}
-                        className="py-2 px-3 bg-vw-console-surface border border-vw-console-border rounded-lg text-xs text-white hover:border-vw-gold/40 disabled:opacity-50 flex items-center justify-center gap-1.5"
+                        className="py-2 px-3 bg-t-surface border border-t-line rounded-xl text-xs text-t-ink hover:border-t-accent disabled:opacity-50 flex items-center justify-center gap-1.5"
                     >
                         <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
                         {t('syncNowAction')}

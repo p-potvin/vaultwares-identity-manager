@@ -18,6 +18,7 @@ import {
     type AccountKeyBlob,
     type PortableKeychain,
 } from './account-key';
+import { t } from '../i18n/strings';
 import type { KeychainState } from '../types';
 
 export interface EnrollmentBundle {
@@ -41,17 +42,17 @@ export function validateMasterPassword(password: string, confirmation?: string):
     if (password.length < MIN_MASTER_PASSWORD_LENGTH) {
         return {
             ok: false,
-            reason: `Use at least ${MIN_MASTER_PASSWORD_LENGTH} characters. This one is wrapped on the server, where a short password can be attacked offline.`,
+            reason: t('enrollErrMinLength', { n: String(MIN_MASTER_PASSWORD_LENGTH) }),
         };
     }
     if (/^\d+$/.test(password)) {
         return {
             ok: false,
-            reason: 'Digits alone are guessable at this length. Use a passphrase.',
+            reason: t('enrollErrDigitsOnly'),
         };
     }
     if (confirmation !== undefined && password !== confirmation) {
-        return { ok: false, reason: 'The two entries do not match.' };
+        return { ok: false, reason: t('enrollPasswordMismatch') };
     }
     return { ok: true };
 }
@@ -119,12 +120,12 @@ export type EnrollmentState =
 export function describeEnrollment(state: EnrollmentState): string {
     switch (state.status) {
         case 'uninitialised':
-            return 'Finish setup before enabling other devices.';
+            return t('enrollStateUninitialised');
         case 'local-only':
-            return 'This vault exists on this browser only. Set a master password to open it from your phone.';
+            return t('enrollStateLocalOnly');
         case 'enrolled':
-            return `Other devices can open this vault with your master password. Enrolled ${new Date(state.enrolledAt).toLocaleDateString()}.`;
+            return t('enrollStateEnrolled', { date: new Date(state.enrolledAt).toLocaleDateString() });
         case 'remote-available':
-            return 'This account already has a master password. Enter it to bring this device online.';
+            return t('enrollStateRemoteAvailable');
     }
 }

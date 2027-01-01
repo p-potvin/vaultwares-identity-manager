@@ -27,6 +27,8 @@ export interface SerializedCreationOptions {
         userVerification?: string;
     };
     attestation?: string;
+    /** The site asked whether the passkey can be used without naming the account. */
+    credProps?: boolean;
 }
 
 export interface SerializedRequestOptions {

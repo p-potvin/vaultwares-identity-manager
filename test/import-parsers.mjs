@@ -10,44 +10,12 @@
  * key -> WebCrypto sign/verify), and the CSV export round-trip.
  */
 
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { deflateRawSync } from 'node:zlib';
-import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { compile } from './_compile.mjs';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const outDir = mkdtempSync(join(tmpdir(), 'vw-import-'));
-
-function build() {
-    const tsc = join(ROOT, 'node_modules', 'typescript', 'bin', 'tsc');
-    execFileSync(process.execPath, [
-        tsc,
-        join(ROOT, 'src/utils/import.ts'),
-        join(ROOT, 'src/utils/export.ts'),
-        join(ROOT, 'src/utils/domain.ts'),
-        '--outDir', outDir,
-        '--module', 'ES2020', '--target', 'ES2020',
-        '--moduleResolution', 'bundler', '--lib', 'ES2020,DOM',
-        '--strict', '--skipLibCheck',
-    ], { stdio: 'inherit' });
-
-    // import.ts pulls in ../types, so tsc roots the output at src/ and the
-    // emitted file lands under utils/.
-    const file = join(outDir, 'utils', 'import.js');
-    writeFileSync(
-        file,
-        readFileSync(file, 'utf8')
-            .replace(/from '\.\/(\w+)'/g, "from './$1.js'")
-            .replace(/from '\.\.\/([\w/]+)'/g, "from '../$1.js'"),
-    );
-    const typesIndex = join(outDir, 'types', 'index.js');
-    writeFileSync(
-        typesIndex,
-        readFileSync(typesIndex, 'utf8').replace(/from '\.\/(\w+)'/g, "from './$1.js'"),
-    );
-}
+const { outDir, clean } = compile(['src/utils/import.ts', 'src/utils/export.ts'], '.vw-import-build');
 
 const results = [];
 function check(name, ok, detail = '') {
@@ -69,6 +37,7 @@ const PROTON_JSON = JSON.stringify({
                     data: {
                         metadata: { name: 'GitHub', note: 'work account' },
                         type: 'login',
+                        extraFields: [{ fieldName: 'Backup code', type: 'hidden', data: { content: '1234-5678' } }],
                         content: {
                             itemEmail: 'ada@example.com',
                             itemUsername: 'ada-dev',
@@ -101,6 +70,30 @@ const PROTON_JSON = JSON.stringify({
                     itemId: 'd',
                     state: 1,
                     data: { metadata: { name: 'Recovery codes', note: 'abc\ndef' }, type: 'note', content: {} },
+                },
+                {
+                    itemId: 'f',
+                    state: 1,
+                    data: {
+                        metadata: { name: 'Me', note: 'door code' },
+                        type: 'identity',
+                        extraFields: [],
+                        content: { fullName: 'Ada Lovelace', email: 'ada@example.com', city: 'London', extraPersonalDetails: [{ fieldName: 'Badge', type: 'text', data: { content: '42' } }] },
+                    },
+                },
+                {
+                    itemId: 'g',
+                    state: 1,
+                    data: {
+                        metadata: { name: 'Server key', note: 'prod' },
+                        type: 'sshKey',
+                        content: { publicKey: 'ssh-ed25519 AAA', privateKey: 'PRIVATE', sections: [{ sectionName: 'More', sectionFields: [{ fieldName: 'Host', type: 'text', data: { content: 'box' } }] }] },
+                    },
+                },
+                {
+                    itemId: 'h',
+                    state: 1,
+                    data: { metadata: { name: 'Steam', note: '' }, type: 'login', content: { itemUsername: 'ada@example.com', password: 'p', urls: ['https://a.example.com/'], totpUri: 'steam://ABCDE' } },
                 },
                 {
                     itemId: 'e',
@@ -257,7 +250,6 @@ async function buildProtonPasskeyFixture() {
 /* ----------------------------------------------------------------- main */
 
 async function main() {
-    build();
     const { parseProtonJson, parseCsvExport, parseImportFile, parseCsv, markDuplicates, parseImportInput } =
         await import(pathToFileURL(join(outDir, 'utils', 'import.js')).href);
     const { vaultItemsToCsv } =
@@ -308,9 +300,13 @@ async function main() {
     check('proton: url stored without protocol', github.data.url === 'github.com/login', github.data.url);
     check('proton: otpauth:// reduced to the secret',
         github.data.totpSecret === 'JBSWY3DPEHPK3PXP', github.data.totpSecret);
-    check('proton: second URL became its own entry',
-        logins.some(c => c.data.url === 'gist.github.com'),
-        logins.map(c => c.data.url).join(' | '));
+    check('proton: second URL stays on the same login',
+        logins.filter(c => /github/.test(c.data.url)).length === 1 && github.data.urls?.join() === 'gist.github.com',
+        JSON.stringify(github.data.urls));
+    check('proton: vault name kept as the folder', github.metadata.tags.includes('vault:Personal'));
+    check('proton: extra fields keep their name and kind',
+        JSON.stringify(github.data.customFields) === JSON.stringify([{ name: 'Backup code', value: '1234-5678', type: 'hidden' }]),
+        JSON.stringify(github.data.customFields));
     check('proton: trashed item skipped',
         !proton.candidates.some(c => c.metadata.label === 'Deleted thing')
         && proton.skipped.some(s => /trash/i.test(s.reason)));
@@ -319,7 +315,16 @@ async function main() {
         return card && card.data.cardNumber === '4111111111111111'
             && card.data.expiryMonth === '09' && card.data.expiryYear === '2030';
     })());
-    check('proton: note imported', proton.candidates.some(c => c.metadata.tags.includes('note')));
+    check('proton: note imported as a note', proton.candidates.some(c => c.itemType === 'note' && c.data.text === 'abc\ndef'));
+    const fieldsOf = label => Object.fromEntries((proton.candidates.find(c => c.metadata.label === label)?.data.customFields ?? []).map(f => [f.name, `${f.type}:${f.value}`]));
+    check('proton: an identity keeps its email, own fields and note', JSON.stringify(fieldsOf('Me')) === JSON.stringify({ Email: 'text:ada@example.com', Badge: 'text:42', Note: 'text:door code' }), JSON.stringify(fieldsOf('Me')));
+    check('proton: an SSH key comes in whole, its private half hidden', JSON.stringify(fieldsOf('Server key')) === JSON.stringify({ 'Public key': 'text:ssh-ed25519 AAA', 'Private key': 'hidden:PRIVATE', Host: 'text:box' }), JSON.stringify(fieldsOf('Server key')));
+    const steam = proton.candidates.find(c => c.metadata.label === 'Steam');
+    check('proton: a 2FA key of an unknown kind is kept, not dropped', steam.data.totpSecret === 'steam://ABCDE', steam.data.totpSecret);
+    check('proton: an email typed as the username is the email', steam.data.email === 'ada@example.com' && steam.data.username === '');
+    const again = markDuplicates(proton.candidates, proton.candidates.map((c, i) => ({ id: `x${i}`, ...c })));
+    check('dedupe: importing the same file again flags every item', again.every(c => c.duplicateOfId),
+        again.filter(c => !c.duplicateOfId).map(c => c.metadata.label).join());
     check('proton: unsupported type reported, not dropped silently',
         proton.skipped.some(s => /alias/i.test(s.reason)),
         proton.skipped.map(s => s.reason).join(' | '));
@@ -374,6 +379,16 @@ async function main() {
     check('dedupe: existing record flagged', marked[0].duplicateOfId === 'existing-1', marked[0].duplicateOfId);
     check('dedupe: new record not flagged', marked[1].duplicateOfId === undefined);
 
+    const twice = markDuplicates([...bitwarden.candidates, bitwarden.candidates[1]], existing);
+    check('dedupe: a row repeated in the file is flagged, the first is not', twice.at(-1).repeated === true && !twice[1].repeated);
+
+    check('dedupe: a saved login without a 2FA key is completed', marked[0].fills?.totpSecret === 'JBSWY3DPEHPK3PXP' && !('password' in marked[0].fills), JSON.stringify(marked[0].fills));
+
+    const spreadsheet = parseCsvExport('nom;url;courriel;utilisateur;motdepasse;notes\nBanque;https://b.example;ada@example.com;;"a;b";ok\n').candidates[0];
+    check('csv: semicolons, as a French spreadsheet saves', spreadsheet?.data.password === 'a;b' && spreadsheet.data.email === 'ada@example.com' && spreadsheet.data.notes === 'ok', JSON.stringify(spreadsheet?.data));
+    const firefox = parseCsvExport('"url","username","password","httpRealm","formActionOrigin","guid"\n"https://mail.example.com","ada@example.com","pw","","","{x}"\n').candidates[0];
+    check('csv: Firefox export, email in the email field', firefox?.data.email === 'ada@example.com' && firefox.data.url === 'mail.example.com', JSON.stringify(firefox?.data));
+
     /* --- failure modes ---------------------------------------------------- */
     let threw = '';
     try { parseCsvExport('just,some,columns\n1,2,3\n'); } catch (e) { threw = e.message; }
@@ -423,6 +438,10 @@ async function main() {
             Buffer.from(pk.userHandle, 'base64url').toString('utf8') === 'user-handle-16');
     }
 
+    let locked = '';
+    try { await parseImportInput('x.zip', new Uint8Array(buildZip([{ name: 'Proton Pass/data.pgp', data: Buffer.from('x') }]))); } catch (e) { locked = e.message; }
+    check('zip: a passphrase-protected export is named as such', locked === 'ENCRYPTED_EXPORT', locked);
+
     /* --- CSV export round-trip -------------------------------------------- */
     const exported = vaultItemsToCsv([{
         id: 'rt-1',
@@ -459,6 +478,24 @@ async function main() {
         rt ? JSON.stringify(rt.data) : 'no candidate');
     check('export: favorite flag round-trips', rt?.metadata.favorite === true);
 
+    const row = (itemType, data, metadata) => ({
+        id: metadata.label, itemType, data, metadata: { tags: [], favorite: false, ...metadata },
+        identityId: null, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+        authorDeviceId: 'device', deletedAt: null, lastUsedAt: null,
+    });
+    const back = parseCsvExport(vaultItemsToCsv([
+        row('login', { url: 'a.example', urls: ['b.example'], username: 'ada', password: 'x', totpSecret: 'otpauth://totp/a?secret=JBSWY3DPEHPK3PXP&digits=8' }, { label: 'Two sites', tags: ['vault:Travail'] }),
+        row('note', { text: 'one\ntwo' }, { label: 'My note' }),
+        row('login', { url: 'c.example', username: 'x', password: 'y' }, { label: 'Thrown away', trashedAt: '2026-01-02T00:00:00.000Z' }),
+    ])).candidates;
+    const two = back.find(c => c.metadata.label === 'Two sites');
+    check('export: every site and the folder round-trip',
+        two?.data.url === 'a.example' && two.data.urls?.join() === 'b.example' && two.metadata.tags.includes('vault:Travail'), JSON.stringify(two));
+    check('export: an 8-digit code keeps its length',
+        /digits=8/.test(two?.data.totpSecret) && !/otpauth.*otpauth/.test(two.data.totpSecret), two?.data.totpSecret);
+    check('export: notes stay notes', back.some(c => c.itemType === 'note' && c.data.text === 'one\ntwo'));
+    check('export: trash is left out', !back.some(c => c.metadata.label === 'Thrown away'));
+
     const failed = results.filter(r => !r.ok);
     console.log(`\n${results.length - failed.length}/${results.length} checks passed`);
     if (failed.length) {
@@ -470,5 +507,5 @@ async function main() {
 try {
     await main();
 } finally {
-    rmSync(outDir, { recursive: true, force: true });
+    clean();
 }

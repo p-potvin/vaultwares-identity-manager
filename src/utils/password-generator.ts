@@ -1,5 +1,6 @@
 import { randomBytes } from '@noble/hashes/utils';
 import { t } from '../i18n/strings';
+import type { GeneratorOptions, VaultSettings } from '../types';
 
 const SETS = {
     uppercase: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
@@ -100,12 +101,7 @@ function pickWord(): string {
 function generateSuffix(type: PassphraseOptions['suffixType'], length: number): string {
     if (type === 'none' || length <= 0) return '';
     const charset = type === 'numeric' ? SETS.numbers : SETS.numbers + SETS.lowercase;
-    let suffix = '';
-    const bytes = randomBytes(length);
-    for (let i = 0; i < length; i++) {
-        suffix += charset[bytes[i] % charset.length];
-    }
-    return suffix;
+    return Array.from({ length }, () => pick(charset)).join('');
 }
 
 export function generatePassphrase(opts: PassphraseOptions): string {
@@ -129,20 +125,34 @@ export async function generateToken(): Promise<string> {
     return `${seg1}.${seg2}.${seg3}`;
 }
 
-export function generatePassword(opts: PasswordOptions): string {
-    let charset = '';
-    if (opts.uppercase) charset += SETS.uppercase;
-    if (opts.lowercase) charset += SETS.lowercase;
-    if (opts.numbers) charset += SETS.numbers;
-    if (opts.symbols) charset += opts.standardSymbolsOnly ? SETS.standardSymbols : SETS.symbols;
-    if (!charset) charset = SETS.lowercase + SETS.numbers;
-
-    const bytes = randomBytes(opts.length);
-    let result = '';
-    for (let i = 0; i < opts.length; i++) {
-        result += charset[bytes[i] % charset.length];
+/** A uniform pick below `size`: bytes past the last full multiple are drawn again. */
+function pickIndex(size: number): number {
+    const limit = 256 - (256 % size);
+    for (;;) {
+        const [byte] = randomBytes(1);
+        if (byte < limit) return byte % size;
     }
-    return result;
+}
+
+const pick = (from: string): string => from[pickIndex(from.length)];
+
+/** Holds at least one character of every kind asked for: sites refuse passwords that miss one. */
+export function generatePassword(opts: PasswordOptions): string {
+    const kinds = [
+        opts.uppercase && SETS.uppercase,
+        opts.lowercase && SETS.lowercase,
+        opts.numbers && SETS.numbers,
+        opts.symbols && (opts.standardSymbolsOnly ? SETS.standardSymbols : SETS.symbols),
+    ].filter((kind): kind is string => !!kind);
+    if (kinds.length === 0) kinds.push(SETS.lowercase, SETS.numbers);
+
+    const all = kinds.join('');
+    const characters = Array.from({ length: opts.length }, (_, i) => pick(i < kinds.length ? kinds[i] : all));
+    for (let i = characters.length - 1; i > 0; i--) {
+        const j = pickIndex(i + 1);
+        [characters[i], characters[j]] = [characters[j], characters[i]];
+    }
+    return characters.join('');
 }
 
 export async function generateFromPreset(preset: GeneratorPreset): Promise<string> {
@@ -156,15 +166,45 @@ export async function generateFromPreset(preset: GeneratorPreset): Promise<strin
     }
 }
 
+/** The generator's starting point: the preset chosen before it kept its own settings. */
+export function generatorOptions(settings: Pick<VaultSettings, 'generator' | 'defaultGeneratorPreset'> | null): GeneratorOptions {
+    if (settings?.generator) return settings.generator;
+    const preset = PRESETS.find(p => p.id === settings?.defaultGeneratorPreset) ?? PRESETS[0];
+    return {
+        mode: preset.type === 'passphrase' ? 'memorable' : preset.type === 'token' ? 'token' : 'random',
+        random: preset.passwordOpts ?? PRESETS.find(p => p.passwordOpts)!.passwordOpts!,
+        memorable: preset.passphraseOpts ?? PRESETS.find(p => p.passphraseOpts)!.passphraseOpts!,
+    };
+}
+
+export async function generateWith(options: GeneratorOptions): Promise<string> {
+    if (options.mode === 'token') return generateToken();
+    return options.mode === 'memorable' ? generatePassphrase(options.memorable) : generatePassword(options.random);
+}
+
+/**
+ * Rough bits of guesswork. The phone app uses the same rule, so a password is
+ * not strong on one and weak on the other.
+ */
+export function estimatePasswordBits(password: string): number {
+    if (!password) return 0;
+    let pool = 0;
+    if (/[a-z]/.test(password)) pool += 26;
+    if (/[A-Z]/.test(password)) pool += 26;
+    if (/[0-9]/.test(password)) pool += 10;
+    if (/[^A-Za-z0-9]/.test(password)) pool += 33;
+    // Repetition adds length but not surprise.
+    const characters = [...password];
+    const length = Math.min(characters.length, new Set(characters).size * 1.5);
+    const bits = length * Math.log2(pool);
+    // One word with a number stuck on the end is the first thing tried.
+    return /^[A-Za-z]{1,12}\d{0,4}[!.?]?$/.test(password) ? bits / 2 : bits;
+}
+
+/** 0 very weak … 4 very strong; below 2 is reported as weak. */
 export function measurePasswordStrength(password: string): number {
-    let score = 0;
-    if (password.length >= 8) score++;
-    if (password.length >= 16) score++;
-    if (password.length >= 24) score++;
-    if (/[A-Z]/.test(password) && /[a-z]/.test(password)) score++;
-    if (/[0-9]/.test(password)) score++;
-    if (/[^A-Za-z0-9]/.test(password)) score++;
-    return Math.min(score, 4);
+    const bits = estimatePasswordBits(password);
+    return bits < 28 ? 0 : bits < 45 ? 1 : bits < 65 ? 2 : bits < 90 ? 3 : 4;
 }
 
 export function strengthLabel(score: number): string {
@@ -172,6 +212,7 @@ export function strengthLabel(score: number): string {
     return t(keys[score] ?? 'strengthWeak');
 }
 
-export function strengthColor(score: number): string {
-    return ['#FF6B7A', '#F0B94B', '#F0B94B', '#6BE675', '#55D6FF'][score] ?? '#F0B94B';
+/** Names a theme colour, so it follows light and dark. */
+export function strengthTone(score: number): 'alert' | 'warning' | 'relay' | 'online' {
+    return (['alert', 'alert', 'warning', 'relay', 'online'] as const)[score] ?? 'warning';
 }

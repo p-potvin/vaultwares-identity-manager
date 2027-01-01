@@ -1,9 +1,6 @@
 /**
- * Bilingual strings (EN + Quebec French) for surfaces added alongside passkeys,
- * manual identities, and the in-page suggestion menu.
- *
- * The rest of the extension predates this module and is still English-only;
- * retrofitting it is tracked separately. Anything new goes through `t()`.
+ * Bilingual strings (EN + Quebec French). Everything a person reads goes
+ * through `t()`.
  *
  * QC copy runs 15-20% longer than EN, so every consumer must size from content
  * rather than assume the English width.
@@ -77,65 +74,17 @@ const STRINGS = {
     },
 
     /* ------------------------------------------------ suggestion menu copy */
-    menuLoginsHeader: {
-        en: 'VaultWares — Logins',
-        qc: 'VaultWares — Identifiants',
-    },
-    menuSignupHeader: {
-        en: 'VaultWares — Sign up',
-        qc: 'VaultWares — Inscription',
-    },
-    menuNoMatches: {
-        en: 'No matching logins found',
-        qc: 'Aucun identifiant correspondant',
-    },
-    menuCreateForSite: {
-        en: 'Create new login for this site',
-        qc: 'Créer un identifiant pour ce site',
-    },
     menuLocked: {
         en: 'Vault is locked — open VaultWares to unlock',
         qc: 'Coffre verrouillé — ouvrez VaultWares pour déverrouiller',
-    },
-    menuPasskeyBadge: {
-        en: 'Passkey',
-        qc: "Clé d'accès",
-    },
-    menuIdentityFallback: {
-        en: 'Identity',
-        qc: 'Identité',
     },
     menuIdentitiesGroup: {
         en: 'Identities',
         qc: 'Identités',
     },
-    menuLinkedBadge: {
-        en: 'This site',
-        qc: 'Ce site',
-    },
     menuGeneratePassword: {
         en: 'Use a generated password',
         qc: 'Utiliser un mot de passe généré',
-    },
-    menuGeneratePasswordHint: {
-        en: 'Fills every password field and copies it',
-        qc: 'Remplit tous les champs et le copie',
-    },
-    menuGenerateBadge: {
-        en: 'New',
-        qc: 'Nouveau',
-    },
-    menuNoFilterMatches: {
-        en: 'Nothing in your vault matches what you typed',
-        qc: 'Rien dans votre coffre ne correspond à votre saisie',
-    },
-    menuSuggestEmailsGroup: {
-        en: 'Your emails',
-        qc: 'Vos courriels',
-    },
-    menuSuggestUsernamesGroup: {
-        en: 'Your usernames',
-        qc: "Vos noms d'utilisateur",
     },
     menuSuggestUsedCount: {
         en: 'Used for {count} logins',
@@ -193,10 +142,6 @@ const STRINGS = {
         en: 'Save identity',
         qc: "Enregistrer l'identité",
     },
-    identityFillSample: {
-        en: 'Fill sample values',
-        qc: 'Remplir avec des exemples',
-    },
 
     /* ------------------------------------------------------------- popup */
     popupWelcomeTitle: {
@@ -215,73 +160,13 @@ const STRINGS = {
         en: 'Unlock Vault',
         qc: 'Déverrouiller le coffre',
     },
-    popupUnlockSubtitle: {
-        en: 'Enter PIN to decrypt locally',
-        qc: 'Saisissez le NIP pour déchiffrer localement',
-    },
-    popupUnlockAction: {
-        en: 'Unlock',
-        qc: 'Déverrouiller',
-    },
-    popupDeriving: {
-        en: 'Deriving key…',
-        qc: 'Dérivation de la clé…',
-    },
     popupUnlockFailed: {
         en: 'Unlock failed',
         qc: 'Échec du déverrouillage',
     },
-    popupOpenVaultTitle: {
-        en: 'Open full vault',
-        qc: 'Ouvrir le coffre complet',
-    },
     popupOpenVault: {
         en: 'Open Vault',
         qc: 'Ouvrir le coffre',
-    },
-    popupMatchesFor: {
-        en: 'Matches for {domain}',
-        qc: 'Correspondances pour {domain}',
-    },
-    popupNoItemsForSite: {
-        en: 'No items for this site.',
-        qc: 'Aucun élément pour ce site.',
-    },
-    popupQuickPassword: {
-        en: 'Quick Password',
-        qc: 'Mot de passe rapide',
-    },
-    popupHide: {
-        en: 'hide',
-        qc: 'masquer',
-    },
-    popupGenerateQuickPassword: {
-        en: 'Generate Quick Password',
-        qc: 'Générer un mot de passe rapide',
-    },
-    popupItemsStat: {
-        en: 'Items',
-        qc: 'Éléments',
-    },
-    popupMatchesStat: {
-        en: 'Matches',
-        qc: 'Correspondances',
-    },
-    popupLock: {
-        en: 'Lock',
-        qc: 'Verrouiller',
-    },
-    popupSaved: {
-        en: 'Saved!',
-        qc: 'Enregistré!',
-    },
-    popupNewItemForSite: {
-        en: 'New Item for this site',
-        qc: 'Nouvel élément pour ce site',
-    },
-    popupCopyUsername: {
-        en: 'Copy username',
-        qc: "Copier le nom d'utilisateur",
     },
     popupCopyPassword: {
         en: 'Copy password',
@@ -291,69 +176,13 @@ const STRINGS = {
         en: 'Autofill',
         qc: 'Remplissage auto',
     },
-    popupShowTotp: {
-        en: 'Show 2FA code',
-        qc: 'Afficher le code 2FA',
-    },
-    popupOpenInVault: {
-        en: 'Open in vault',
-        qc: 'Ouvrir dans le coffre',
-    },
-    popupSearchPlaceholder: {
-        en: 'Search the vault…',
-        qc: 'Rechercher dans le coffre…',
-    },
-    popupResultsFor: {
-        en: 'Results for “{query}”',
-        qc: 'Résultats pour « {query} »',
-    },
-    popupNothingMatches: {
-        en: 'Nothing matches.',
-        qc: 'Aucun résultat.',
-    },
-    popupMoreInVault: {
-        en: '{count} more in the vault…',
-        qc: '{count} de plus dans le coffre…',
-    },
-    popupOpenVaultFiltered: {
-        en: 'Open the vault filtered to {domain}',
-        qc: 'Ouvrir le coffre filtré sur {domain}',
-    },
-    popupShowDetails: {
-        en: 'Show details',
-        qc: 'Afficher les détails',
-    },
-    popupCopyCode: {
-        en: 'Copy code',
-        qc: 'Copier le code',
-    },
     popupRegenerate: {
         en: 'Regenerate',
         qc: 'Régénérer',
     },
-    popupGeneratedPassword: {
-        en: 'Generated password',
-        qc: 'Mot de passe généré',
-    },
     popupNewLogin: {
         en: 'New login',
         qc: 'Nouvel identifiant',
-    },
-    popupEditLogin: {
-        en: 'Edit login',
-        qc: 'Modifier l’identifiant',
-    },
-    popupLastUsed: {
-        en: 'Last used {date}',
-        qc: 'Dernière utilisation : {date}',
-    },
-    popupNeverUsed: {
-        en: 'Never used',
-        qc: 'Jamais utilisé',
-    },
-    popupCopyField: {
-        en: 'Copy {field}',
-        qc: 'Copier : {field}',
     },
     popupShowPassword: {
         en: 'Show password',
@@ -363,41 +192,13 @@ const STRINGS = {
         en: 'Hide password',
         qc: 'Masquer le mot de passe',
     },
-    popupTotpCode: {
-        en: '2FA code · {seconds}s',
-        qc: 'Code 2FA · {seconds} s',
-    },
-    popupEditedInVault: {
-        en: 'This item type is edited in the vault.',
-        qc: 'Ce type d’élément se modifie dans le coffre.',
-    },
     popupNothingSelected: {
-        en: 'Nothing selected',
-        qc: 'Aucun élément sélectionné',
+        en: 'Choose an item to see it here',
+        qc: 'Choisissez un élément pour le voir ici',
     },
     popupCouldNotSave: {
         en: 'Could not save',
         qc: 'Enregistrement impossible',
-    },
-    popupTitleField: {
-        en: 'Title',
-        qc: 'Titre',
-    },
-    popupWebsiteField: {
-        en: 'Website',
-        qc: 'Site web',
-    },
-    popupTotpField: {
-        en: '2FA secret',
-        qc: 'Secret 2FA',
-    },
-    popupTotpPlaceholder: {
-        en: 'Base32 secret',
-        qc: 'Secret Base32',
-    },
-    popupPasskeyBadge: {
-        en: 'Passkey',
-        qc: 'Clé d’accès',
     },
     vaultSortItems: {
         en: 'Sort items',
@@ -573,10 +374,6 @@ const STRINGS = {
         en: 'Save',
         qc: 'Enregistrer',
     },
-    actionSaved: {
-        en: 'Saved',
-        qc: 'Enregistré',
-    },
     actionDelete: {
         en: 'Delete',
         qc: 'Supprimer',
@@ -601,35 +398,11 @@ const STRINGS = {
         en: 'Start Setup',
         qc: 'Commencer la configuration',
     },
-    actionSearch: {
-        en: 'Search…',
-        qc: 'Rechercher…',
-    },
 
     /* ----------------------------------------------------------- vault nav */
-    vaultIdentityVault: {
-        en: 'Identity Vault',
-        qc: 'Coffre d’identité',
-    },
     vaultNavVault: {
         en: 'Vault',
         qc: 'Coffre',
-    },
-    vaultNavLogins: {
-        en: 'Logins',
-        qc: 'Identifiants',
-    },
-    vaultNavAddresses: {
-        en: 'Addresses',
-        qc: 'Adresses',
-    },
-    vaultNavCards: {
-        en: 'Cards',
-        qc: 'Cartes',
-    },
-    vaultNavPasskeys: {
-        en: 'Passkeys',
-        qc: 'Clés d’accès',
     },
     vaultNavGenerator: {
         en: 'Generator',
@@ -642,10 +415,6 @@ const STRINGS = {
     vaultNavSettings: {
         en: 'Settings',
         qc: 'Paramètres',
-    },
-    vaultSync: {
-        en: 'Sync',
-        qc: 'Synchroniser',
     },
     vaultLockVault: {
         en: 'Lock Vault',
@@ -660,18 +429,6 @@ const STRINGS = {
     vaultNotSetUpBody: {
         en: 'Complete the onboarding to create your encrypted vault.',
         qc: 'Terminez l’initialisation pour créer votre coffre chiffré.',
-    },
-    vaultUnlockTitle: {
-        en: 'Unlock Vault',
-        qc: 'Déverrouiller le coffre',
-    },
-    vaultUnlockSubtitle: {
-        en: 'Enter your PIN to decrypt locally',
-        qc: 'Saisissez votre NIP pour déchiffrer localement',
-    },
-    vaultDecrypting: {
-        en: 'Decrypting vault…',
-        qc: 'Déchiffrement du coffre…',
     },
     vaultSyncing: {
         en: 'Syncing…',
@@ -705,21 +462,9 @@ const STRINGS = {
         en: '{n}d ago',
         qc: 'il y a {n} j',
     },
-    vaultItemsAndIdentities: {
-        en: 'Items and identities',
-        qc: 'Éléments et identités',
-    },
     vaultIdentitiesTitle: {
         en: 'Identities',
         qc: 'Identités',
-    },
-    vaultOneIdentity: {
-        en: '{n} identity',
-        qc: '{n} identité',
-    },
-    vaultManyIdentities: {
-        en: '{n} identities',
-        qc: '{n} identités',
     },
     vaultSearchIdentities: {
         en: 'Search identities…',
@@ -741,10 +486,6 @@ const STRINGS = {
         en: 'Could not save the identity',
         qc: 'Impossible d’enregistrer l’identité',
     },
-    vaultAllItems: {
-        en: 'All Items',
-        qc: 'Tous les éléments',
-    },
     vaultOneItem: {
         en: '{n} item',
         qc: '{n} élément',
@@ -758,31 +499,11 @@ const STRINGS = {
         qc: 'Nouvel élément',
     },
     vaultNoItemsYet: {
-        en: 'No items yet. Create your first vault item.',
-        qc: 'Aucun élément pour l’instant. Créez votre premier élément.',
-    },
-    vaultShowCode: {
-        en: 'Show code',
-        qc: 'Afficher le code',
+        en: 'Your vault is empty',
+        qc: 'Votre coffre est vide',
     },
 
     /* -------------------------------------------------------- item editor */
-    vaultEditItem: {
-        en: 'Edit {type}',
-        qc: 'Modifier : {type}',
-    },
-    vaultNewItemOfType: {
-        en: 'New {type}',
-        qc: 'Nouvel élément : {type}',
-    },
-    fieldLabel: {
-        en: 'Label',
-        qc: 'Libellé',
-    },
-    fieldUrl: {
-        en: 'URL',
-        qc: 'URL',
-    },
     fieldEmail: {
         en: 'Email',
         qc: 'Courriel',
@@ -791,25 +512,13 @@ const STRINGS = {
         en: 'Username',
         qc: 'Nom d’utilisateur',
     },
-    addUsername: {
-        en: '+ username',
-        qc: '+ nom d’utilisateur',
-    },
     fieldPassword: {
         en: 'Password',
         qc: 'Mot de passe',
     },
     fieldTotpSecret: {
-        en: 'TOTP Secret (optional)',
-        qc: 'Secret TOTP (facultatif)',
-    },
-    totpSecretPlaceholder: {
-        en: 'Base32 secret',
-        qc: 'Secret Base32',
-    },
-    fieldNotes: {
-        en: 'Notes',
-        qc: 'Notes',
+        en: '2FA key',
+        qc: 'Clé 2FA',
     },
     fieldFullName: {
         en: 'Full Name',
@@ -835,10 +544,6 @@ const STRINGS = {
         en: 'Country',
         qc: 'Pays',
     },
-    fieldPhoneOptional: {
-        en: 'Phone (optional)',
-        qc: 'Téléphone (facultatif)',
-    },
     fieldCardholder: {
         en: 'Cardholder Name',
         qc: 'Nom du titulaire',
@@ -847,91 +552,15 @@ const STRINGS = {
         en: 'Card Number',
         qc: 'Numéro de carte',
     },
-    fieldMonth: {
-        en: 'Month',
-        qc: 'Mois',
-    },
-    fieldYear: {
-        en: 'Year',
-        qc: 'Année',
-    },
     fieldCvv: {
         en: 'CVV',
         qc: 'CVV',
     },
-    fieldIssuerOptional: {
-        en: 'Issuer (optional)',
-        qc: 'Émetteur (facultatif)',
-    },
-    fieldSecretBase32: {
-        en: 'Secret (Base32)',
-        qc: 'Secret (Base32)',
-    },
-    fieldDigits: {
-        en: 'Digits',
-        qc: 'Chiffres',
-    },
-    fieldPeriod: {
-        en: 'Period',
-        qc: 'Période',
-    },
-    fieldAlgorithm: {
-        en: 'Algorithm',
-        qc: 'Algorithme',
-    },
-    vaultPasskeyCreatedBy: {
-        en: 'Created by VaultWares',
-        qc: 'Créée par VaultWares',
-    },
-    vaultPasskeyCreatedOn: {
-        en: ' on {date}',
-        qc: ' le {date}',
-    },
-    vaultPasskeyImported: {
-        en: 'Imported passkey.',
-        qc: 'Clé d’accès importée.',
-    },
-    vaultPasskeyReadOnly: {
-        en: 'Key material is read-only. To replace it, delete this passkey and register a new one on the site.',
-        qc: 'Le matériel de clé est en lecture seule. Pour le remplacer, supprimez cette clé d’accès et enregistrez-en une nouvelle sur le site.',
-    },
-    fieldRelyingParty: {
-        en: 'Relying Party',
-        qc: 'Partie prenante',
-    },
-    fieldRelyingPartyId: {
-        en: 'Relying Party ID',
-        qc: 'ID de partie prenante',
-    },
-    fieldCredentialId: {
-        en: 'Credential ID',
-        qc: 'ID d’identifiant',
-    },
-    fieldFavorite: {
-        en: 'Favorite',
-        qc: 'Favori',
-    },
 
     /* ----------------------------------------------------------- generator */
-    vaultGeneratorTitle: {
-        en: 'Password Generator',
-        qc: 'Générateur de mots de passe',
-    },
-    vaultGeneratorSubtitle: {
-        en: 'Generate cryptographically secure passwords',
-        qc: 'Générez des mots de passe cryptographiquement sûrs',
-    },
-    fieldPreset: {
-        en: 'Preset',
-        qc: 'Préréglage',
-    },
-    genLength: {
-        en: 'Length: {n}',
-        qc: 'Longueur : {n}',
-    },
     genUppercase: {
-        en: 'Uppercase (A-Z)',
-        qc: 'Majuscules (A-Z)',
+        en: 'Capital letters (A–Z)',
+        qc: 'Majuscules (A–Z)',
     },
     genLowercase: {
         en: 'Lowercase (a-z)',
@@ -949,37 +578,9 @@ const STRINGS = {
         en: 'Standard symbols only (!@#$%^&*()-_=+)',
         qc: 'Symboles standard seulement (!@#$%^&*()-_=+)',
     },
-    genWordCount: {
-        en: 'Word count: {n}',
-        qc: 'Nombre de mots : {n}',
-    },
-    genDelimiter: {
-        en: 'Delimiter',
-        qc: 'Séparateur',
-    },
-    genSuffixType: {
-        en: 'Suffix type',
-        qc: 'Type de suffixe',
-    },
-    genSuffixNone: {
-        en: 'None',
-        qc: 'Aucun',
-    },
-    genSuffixNumeric: {
-        en: 'Numeric',
-        qc: 'Numérique',
-    },
-    genSuffixAlphanumeric: {
-        en: 'Alphanumeric',
-        qc: 'Alphanumérique',
-    },
-    genSuffixLength: {
-        en: 'Suffix length: {n}',
-        qc: 'Longueur du suffixe : {n}',
-    },
     genCapitalize: {
-        en: 'Capitalize first letter of each word',
-        qc: 'Majuscule à la première lettre de chaque mot',
+        en: 'Capitalize words',
+        qc: 'Majuscule à chaque mot',
     },
     genTokenInfo: {
         en: 'Generates a JWT-like token with three base64url segments separated by dots. No configuration needed.',
@@ -987,10 +588,6 @@ const STRINGS = {
     },
 
     /* ------------------------------------------------------ type selector */
-    vaultNewItemType: {
-        en: 'New Item Type',
-        qc: 'Type de nouvel élément',
-    },
     typeLogin: {
         en: 'Login',
         qc: 'Identifiant',
@@ -1004,59 +601,15 @@ const STRINGS = {
         qc: 'Carte',
     },
     typeTotp: {
-        en: 'TOTP',
-        qc: 'TOTP',
+        en: '2FA code',
+        qc: 'Code 2FA',
     },
     typePasskey: {
         en: 'Passkey',
         qc: 'Clé d’accès',
     },
-    typeLoginDesc: {
-        en: 'Username, password, URL',
-        qc: 'Nom d’utilisateur, mot de passe, URL',
-    },
-    typeAddressDesc: {
-        en: 'Full postal address',
-        qc: 'Adresse postale complète',
-    },
-    typeCardDesc: {
-        en: 'Credit/debit card details',
-        qc: 'Détails de la carte de crédit/débit',
-    },
-    typeTotpDesc: {
-        en: 'Authenticator secret',
-        qc: 'Secret d’authentificateur',
-    },
 
     /* ------------------------------------------------------------ settings */
-    fieldAutoLock: {
-        en: 'Auto-lock (minutes)',
-        qc: 'Verrouillage auto (minutes)',
-    },
-    fieldDefaultPwLength: {
-        en: 'Default password length',
-        qc: 'Longueur de mot de passe par défaut',
-    },
-    fieldDefaultComplexity: {
-        en: 'Default complexity',
-        qc: 'Complexité par défaut',
-    },
-    complexityMedium: {
-        en: 'Medium',
-        qc: 'Moyenne',
-    },
-    complexityHigh: {
-        en: 'High',
-        qc: 'Élevée',
-    },
-    complexityMaximum: {
-        en: 'Maximum',
-        qc: 'Maximale',
-    },
-    fieldDefaultPreset: {
-        en: 'Default generator preset',
-        qc: 'Préréglage du générateur par défaut',
-    },
     settingAutoFill: {
         en: 'Auto-fill forms',
         qc: 'Remplir automatiquement les formulaires',
@@ -1076,10 +629,6 @@ const STRINGS = {
     settingPasskeysHint: {
         en: 'Off hands every passkey prompt to your browser or security key instead.',
         qc: 'Désactivé, chaque demande de clé d’accès est confiée à votre navigateur ou à votre clé de sécurité.',
-    },
-    vaultSaveSettings: {
-        en: 'Save Settings',
-        qc: 'Enregistrer les paramètres',
     },
     vaultResetTitle: {
         en: 'Reset this device',
@@ -1118,10 +667,6 @@ const STRINGS = {
     vaultNoDevices: {
         en: 'No devices registered yet.',
         qc: 'Aucun appareil enregistré pour l’instant.',
-    },
-    deviceMaster: {
-        en: 'Master',
-        qc: 'Maître',
     },
 
     /* ----------------------------------------------------- identity editor */
@@ -1341,10 +886,6 @@ const STRINGS = {
         en: 'Master password',
         qc: 'Mot de passe maître',
     },
-    mpRestorePinOptionalLabel: {
-        en: 'Local PIN (optional)',
-        qc: 'NIP local (facultatif)',
-    },
     mpRestoreAction: {
         en: 'Sign in & sync',
         qc: 'Se connecter et synchroniser',
@@ -1368,6 +909,1072 @@ const STRINGS = {
     kitRestoreReadFailed: {
         en: 'Could not read that file.',
         qc: 'Impossible de lire ce fichier.',
+    },
+
+    /* ------------------------------------------- shared vault interface */
+    actionUndo: {
+        en: 'Undo',
+        qc: 'Annuler',
+    },
+    copiedField: {
+        en: '{field} copied',
+        qc: '{field} : copié',
+    },
+    copyFailed: {
+        en: 'Could not copy',
+        qc: 'Impossible de copier',
+    },
+    copyField: {
+        en: 'Copy: {field}',
+        qc: 'Copier : {field}',
+    },
+    showField: {
+        en: 'Show: {field}',
+        qc: 'Afficher : {field}',
+    },
+    hideField: {
+        en: 'Hide: {field}',
+        qc: 'Masquer : {field}',
+    },
+    typeNote: {
+        en: 'Note',
+        qc: 'Note',
+    },
+    typeLogins: {
+        en: 'Logins',
+        qc: 'Identifiants',
+    },
+    typeCards: {
+        en: 'Cards',
+        qc: 'Cartes',
+    },
+    typeNotes: {
+        en: 'Notes',
+        qc: 'Notes',
+    },
+    typeAddresses: {
+        en: 'Addresses',
+        qc: 'Adresses',
+    },
+    typeTotps: {
+        en: '2FA codes',
+        qc: 'Codes 2FA',
+    },
+    typePasskeys: {
+        en: 'Passkeys',
+        qc: 'Clés d’accès',
+    },
+    secondsLeft: {
+        en: '{n} seconds left',
+        qc: '{n} secondes restantes',
+    },
+    itemsList: {
+        en: 'Items',
+        qc: 'Éléments',
+    },
+    untitled: {
+        en: 'Untitled',
+        qc: 'Sans titre',
+    },
+    pinned: {
+        en: 'Pinned',
+        qc: 'Épinglés',
+    },
+    pin: {
+        en: 'Pin to top',
+        qc: 'Épingler en haut',
+    },
+    unpin: {
+        en: 'Unpin',
+        qc: 'Ne plus épingler',
+    },
+    pinnedDone: {
+        en: 'Pinned',
+        qc: 'Épinglé',
+    },
+    unpinnedDone: {
+        en: 'Unpinned',
+        qc: 'N’est plus épinglé',
+    },
+    sectionToday: {
+        en: 'Today',
+        qc: 'Aujourd’hui',
+    },
+    sectionWeek: {
+        en: 'Last 7 days',
+        qc: '7 derniers jours',
+    },
+    sectionMonth: {
+        en: 'Last 30 days',
+        qc: '30 derniers jours',
+    },
+    sectionOlder: {
+        en: 'Older',
+        qc: 'Plus anciens',
+    },
+    suggestedFor: {
+        en: 'For {site}',
+        qc: 'Pour {site}',
+    },
+    oneResult: {
+        en: '1 result',
+        qc: '1 résultat',
+    },
+    manyResults: {
+        en: '{n} results',
+        qc: '{n} résultats',
+    },
+    searchAll: {
+        en: 'Search the vault',
+        qc: 'Rechercher dans le coffre',
+    },
+    clearSearch: {
+        en: 'Clear the search',
+        qc: 'Effacer la recherche',
+    },
+    nothingFound: {
+        en: 'Nothing found',
+        qc: 'Aucun résultat',
+    },
+    nothingFoundBody: {
+        en: 'No item here matches “{query}”.',
+        qc: 'Aucun élément ne correspond ici à « {query} ».',
+    },
+    nothingHere: {
+        en: 'Nothing here yet',
+        qc: 'Rien ici pour l’instant',
+    },
+    emptyVaultBody: {
+        en: 'Add a login, or import from another password manager in Settings.',
+        qc: 'Ajoutez un identifiant, ou importez depuis un autre gestionnaire dans les Paramètres.',
+    },
+    allItems: {
+        en: 'All items',
+        qc: 'Tous les éléments',
+    },
+    showOnly: {
+        en: 'Show only',
+        qc: 'Afficher seulement',
+    },
+    folders: {
+        en: 'Folders',
+        qc: 'Dossiers',
+    },
+    fieldFolder: {
+        en: 'Folder',
+        qc: 'Dossier',
+    },
+    folderName: {
+        en: 'Folder name',
+        qc: 'Nom du dossier',
+    },
+    newFolder: {
+        en: 'New folder',
+        qc: 'Nouveau dossier',
+    },
+    noFolder: {
+        en: 'No folder',
+        qc: 'Aucun dossier',
+    },
+    moveToFolder: {
+        en: 'Move to folder',
+        qc: 'Déplacer vers un dossier',
+    },
+    movedTo: {
+        en: 'Moved to {folder}',
+        qc: 'Déplacé vers {folder}',
+    },
+    removedFromFolder: {
+        en: 'Removed from its folder',
+        qc: 'Retiré de son dossier',
+    },
+    moreActions: {
+        en: 'More',
+        qc: 'Plus d’options',
+    },
+    moreInfo: {
+        en: 'More info',
+        qc: 'Plus d’infos',
+    },
+    lastUsed: {
+        en: 'Last used',
+        qc: 'Dernière utilisation',
+    },
+    modified: {
+        en: 'Modified',
+        qc: 'Modifié',
+    },
+    created: {
+        en: 'Created',
+        qc: 'Créé',
+    },
+    never: {
+        en: 'Never',
+        qc: 'Jamais',
+    },
+    trash: {
+        en: 'Trash',
+        qc: 'Corbeille',
+    },
+    trashEmpty: {
+        en: 'The trash is empty',
+        qc: 'La corbeille est vide',
+    },
+    trashEmptyBody: {
+        en: 'Deleted items wait here until you empty it.',
+        qc: 'Les éléments supprimés attendent ici jusqu’à ce que vous la vidiez.',
+    },
+    emptyTrash: {
+        en: 'Empty trash',
+        qc: 'Vider la corbeille',
+    },
+    moveToTrash: {
+        en: 'Move to trash',
+        qc: 'Mettre à la corbeille',
+    },
+    trashedOne: {
+        en: 'Moved to trash',
+        qc: 'Mis à la corbeille',
+    },
+    trashedMany: {
+        en: '{n} items moved to trash',
+        qc: '{n} éléments mis à la corbeille',
+    },
+    restore: {
+        en: 'Restore',
+        qc: 'Restaurer',
+    },
+    restoredOne: {
+        en: 'Restored',
+        qc: 'Restauré',
+    },
+    restoredMany: {
+        en: '{n} items restored',
+        qc: '{n} éléments restaurés',
+    },
+    deleteForever: {
+        en: 'Delete forever',
+        qc: 'Supprimer définitivement',
+    },
+    deleteForeverTitle: {
+        en: 'Delete forever?',
+        qc: 'Supprimer définitivement ?',
+    },
+    deleteOneBody: {
+        en: '“{name}” will be erased on all your devices. This cannot be undone.',
+        qc: '« {name} » sera effacé de tous vos appareils. Cette action est irréversible.',
+    },
+    deleteManyBody: {
+        en: '{n} items will be erased on all your devices. This cannot be undone.',
+        qc: '{n} éléments seront effacés de tous vos appareils. Cette action est irréversible.',
+    },
+    deletedForever: {
+        en: 'Deleted',
+        qc: 'Supprimé',
+    },
+    noPinned: {
+        en: 'Nothing pinned',
+        qc: 'Rien d’épinglé',
+    },
+    noPinnedBody: {
+        en: 'Pin the items you use most to keep them at the top.',
+        qc: 'Épinglez les éléments que vous utilisez le plus pour les garder en haut.',
+    },
+    selectedCount: {
+        en: '{n} selected',
+        qc: '{n} sélectionnés',
+    },
+    clearSelection: {
+        en: 'Clear the selection',
+        qc: 'Annuler la sélection',
+    },
+    finishEditing: {
+        en: 'Save or cancel your changes first',
+        qc: 'Enregistrez ou annulez d’abord vos modifications',
+    },
+    fieldTitle: {
+        en: 'Title',
+        qc: 'Titre',
+    },
+    fieldName: {
+        en: 'Field name',
+        qc: 'Nom du champ',
+    },
+    fieldValue: {
+        en: 'Value',
+        qc: 'Valeur',
+    },
+    fieldNote: {
+        en: 'Note',
+        qc: 'Note',
+    },
+    fieldWebsite: {
+        en: 'Website',
+        qc: 'Site Web',
+    },
+    fieldOtherWebsite: {
+        en: 'Other website',
+        qc: 'Autre site Web',
+    },
+    addWebsite: {
+        en: 'Add a website',
+        qc: 'Ajouter un site Web',
+    },
+    removeWebsite: {
+        en: 'Remove this website',
+        qc: 'Retirer ce site Web',
+    },
+    fieldTotpCode: {
+        en: '2FA code',
+        qc: 'Code 2FA',
+    },
+    fieldSecret: {
+        en: 'Secret key',
+        qc: 'Clé secrète',
+    },
+    fieldIssuer: {
+        en: 'Service',
+        qc: 'Service',
+    },
+    fieldAccount: {
+        en: 'Account',
+        qc: 'Compte',
+    },
+    fieldExpiry: {
+        en: 'Expires',
+        qc: 'Expiration',
+    },
+    expiryHint: {
+        en: 'MM/YY',
+        qc: 'MM/AA',
+    },
+    totpHint: {
+        en: 'Key or otpauth:// address',
+        qc: 'Clé ou adresse otpauth://',
+    },
+    totpUnreadable: {
+        en: 'This key is not valid',
+        qc: 'Cette clé n’est pas valide',
+    },
+    customField: {
+        en: 'Custom field',
+        qc: 'Champ personnalisé',
+    },
+    addField: {
+        en: 'Add a field',
+        qc: 'Ajouter un champ',
+    },
+    removeField: {
+        en: 'Remove this field',
+        qc: 'Retirer ce champ',
+    },
+    fieldTypeText: {
+        en: 'Text',
+        qc: 'Texte',
+    },
+    fieldTypeHidden: {
+        en: 'Hidden text',
+        qc: 'Texte masqué',
+    },
+    fieldTypeTotp: {
+        en: '2FA key',
+        qc: 'Clé 2FA',
+    },
+    newType: {
+        en: 'New: {type}',
+        qc: 'Nouveau : {type}',
+    },
+    editType: {
+        en: 'Edit: {type}',
+        qc: 'Modifier : {type}',
+    },
+    discardTitle: {
+        en: 'Discard changes?',
+        qc: 'Abandonner les modifications ?',
+    },
+    discardBody: {
+        en: 'What you typed will be lost.',
+        qc: 'Ce que vous avez saisi sera perdu.',
+    },
+    changesSaved: {
+        en: 'Changes saved',
+        qc: 'Modifications enregistrées',
+    },
+    itemCreated: {
+        en: 'Saved to your vault',
+        qc: 'Enregistré dans votre coffre',
+    },
+    previousPasswords: {
+        en: 'Previous passwords ({n})',
+        qc: 'Mots de passe précédents ({n})',
+    },
+    usedUntil: {
+        en: 'Used until {date}',
+        qc: 'Utilisé jusqu’au {date}',
+    },
+    passkeyExplain: {
+        en: 'This passkey signs you in when the website asks for one. It cannot be edited.',
+        qc: 'Cette clé d’accès vous connecte lorsque le site Web la demande. Elle ne peut pas être modifiée.',
+    },
+    alsoUsedByOne: {
+        en: '{name} uses the same password.',
+        qc: '{name} utilise le même mot de passe.',
+    },
+    alsoUsedByMany: {
+        en: '{n} other logins use the same password.',
+        qc: '{n} autres identifiants utilisent le même mot de passe.',
+    },
+    passwordOnly: {
+        en: 'Password',
+        qc: 'Mot de passe',
+    },
+    generatePassword: {
+        en: 'Generate a password',
+        qc: 'Générer un mot de passe',
+    },
+    usePassword: {
+        en: 'Use this password',
+        qc: 'Utiliser ce mot de passe',
+    },
+    genKind: {
+        en: 'Kind of password',
+        qc: 'Type de mot de passe',
+    },
+    genRandom: {
+        en: 'Random',
+        qc: 'Aléatoire',
+    },
+    genMemorable: {
+        en: 'Memorable',
+        qc: 'Mémorisable',
+    },
+    genToken: {
+        en: 'Token',
+        qc: 'Jeton',
+    },
+    genLengthShort: {
+        en: 'Characters',
+        qc: 'Caractères',
+    },
+    genWords: {
+        en: 'Words',
+        qc: 'Mots',
+    },
+    genAddNumber: {
+        en: 'Add a number',
+        qc: 'Ajouter un nombre',
+    },
+    genSeparator: {
+        en: 'Between words',
+        qc: 'Entre les mots',
+    },
+    genHyphen: {
+        en: 'Hyphens',
+        qc: 'Traits d’union',
+    },
+    genSpace: {
+        en: 'Spaces',
+        qc: 'Espaces',
+    },
+    genPeriod: {
+        en: 'Periods',
+        qc: 'Points',
+    },
+    genComma: {
+        en: 'Commas',
+        qc: 'Virgules',
+    },
+    genUnderscore: {
+        en: 'Underscores',
+        qc: 'Traits de soulignement',
+    },
+    genNothing: {
+        en: 'Nothing',
+        qc: 'Rien',
+    },
+    genHistory: {
+        en: 'Recent passwords',
+        qc: 'Mots de passe récents',
+    },
+    genHistoryEmpty: {
+        en: 'Passwords you generate show here until you lock the vault.',
+        qc: 'Les mots de passe générés s’affichent ici jusqu’au verrouillage du coffre.',
+    },
+    healthTitle: {
+        en: 'Password check',
+        qc: 'Vérification des mots de passe',
+    },
+    vaultOpening: {
+        en: 'Opening your vault',
+        qc: 'Ouverture de votre coffre',
+    },
+    healthNav: {
+        en: 'Password check',
+        qc: 'Vérification',
+    },
+    healthIntro: {
+        en: 'Worked out on this device. Nothing about your passwords is sent anywhere.',
+        qc: 'Vérifié sur cet appareil. Rien sur vos mots de passe n’est envoyé ailleurs.',
+    },
+    healthWeak: {
+        en: 'Weak passwords',
+        qc: 'Mots de passe faibles',
+    },
+    healthWeakBody: {
+        en: 'Easy to guess. Change these first.',
+        qc: 'Faciles à deviner. Changez ceux-ci en premier.',
+    },
+    healthReused: {
+        en: 'Reused passwords',
+        qc: 'Mots de passe réutilisés',
+    },
+    healthReusedBody: {
+        en: 'One leaked website opens the others.',
+        qc: 'Une fuite sur un site ouvre les autres.',
+    },
+    healthMissing: {
+        en: '2FA not set up',
+        qc: '2FA non configurée',
+    },
+    healthMissingBody: {
+        en: 'These websites offer a second step, and no code is saved here.',
+        qc: 'Ces sites Web offrent une deuxième étape, et aucun code n’est enregistré ici.',
+    },
+    healthAllGood: {
+        en: 'Nothing to fix here',
+        qc: 'Rien à corriger ici',
+    },
+    sharedBy: {
+        en: 'Same password, {n} logins',
+        qc: 'Même mot de passe, {n} identifiants',
+    },
+    unlockHint: {
+        en: 'Enter the PIN of this device.',
+        qc: 'Entrez le NIP de cet appareil.',
+    },
+    wrongPin: {
+        en: 'That PIN is not right. Try again.',
+        qc: 'Ce NIP n’est pas le bon. Réessayez.',
+    },
+    syncedNow: {
+        en: 'Vault synced',
+        qc: 'Coffre synchronisé',
+    },
+    noFormHere: {
+        en: 'No matching form on this page',
+        qc: 'Aucun formulaire correspondant sur cette page',
+    },
+    settingsGeneral: {
+        en: 'General',
+        qc: 'Général',
+    },
+    settingsInPages: {
+        en: 'In web pages',
+        qc: 'Dans les pages Web',
+    },
+    settingsExcluded: {
+        en: 'Websites left alone',
+        qc: 'Sites Web ignorés',
+    },
+    settingsExcludedNone: {
+        en: 'None. Choose “Never for this website” when asked to save a login to add one.',
+        qc: 'Aucun. Choisissez « Jamais pour ce site » lorsqu’on vous propose d’enregistrer un identifiant pour en ajouter un.',
+    },
+    settingsExcludedRemove: {
+        en: 'Stop ignoring {site}',
+        qc: 'Ne plus ignorer {site}',
+    },
+    settingTheme: {
+        en: 'Appearance',
+        qc: 'Apparence',
+    },
+    themeSystem: {
+        en: 'System',
+        qc: 'Système',
+    },
+    themeLight: {
+        en: 'Light',
+        qc: 'Clair',
+    },
+    themeDark: {
+        en: 'Dark',
+        qc: 'Sombre',
+    },
+    settingLockAfter: {
+        en: 'Lock after',
+        qc: 'Verrouiller après',
+    },
+    lockOneMinute: {
+        en: '1 minute',
+        qc: '1 minute',
+    },
+    lockMinutes: {
+        en: '{n} minutes',
+        qc: '{n} minutes',
+    },
+    lockWithBrowser: {
+        en: 'When the browser closes',
+        qc: 'À la fermeture du navigateur',
+    },
+    settingFieldIcon: {
+        en: 'Show the VaultWares button in fields',
+        qc: 'Afficher le bouton VaultWares dans les champs',
+    },
+    settingFieldIconHint: {
+        en: 'Click it to pick a login, or use Down arrow in an empty field.',
+        qc: 'Cliquez dessus pour choisir un identifiant, ou utilisez la flèche bas dans un champ vide.',
+    },
+    settingAutoCopyTotp: {
+        en: 'Copy the 2FA code after filling',
+        qc: 'Copier le code 2FA après le remplissage',
+    },
+    settingAutoCopyTotpHint: {
+        en: 'Ready to paste on the next page.',
+        qc: 'Prêt à coller sur la page suivante.',
+    },
+    importTitle: {
+        en: 'Import and export',
+        qc: 'Importer et exporter',
+    },
+    importCompletes: {
+        en: 'Completes a saved login',
+        qc: 'Complète un compte enregistré',
+    },
+    importEncrypted: {
+        en: 'This Proton Pass export is protected by a passphrase. Export again and choose the ZIP format without encryption.',
+        qc: 'Cet export Proton Pass est protégé par une phrase secrète. Exportez de nouveau en choisissant le format ZIP sans chiffrement.',
+    },
+    importBody: {
+        en: 'Proton Pass (.zip, .json, .csv), Bitwarden, Chrome, LastPass and 1Password (.csv). For Proton Pass, use the ZIP: the CSV leaves out passkeys. The file is read on this device and never uploaded.',
+        qc: 'Proton Pass (.zip, .json, .csv), Bitwarden, Chrome, LastPass et 1Password (.csv). Pour Proton Pass, prenez le ZIP : le CSV ne contient pas les clés d’accès. Le fichier est lu sur cet appareil et n’est jamais téléversé.',
+    },
+    exportCsv: {
+        en: 'Export the vault as CSV (not encrypted)',
+        qc: 'Exporter le coffre en CSV (non chiffré)',
+    },
+    importFailed: {
+        en: 'The import stopped before the end.',
+        qc: 'L’importation s’est arrêtée avant la fin.',
+    },
+    importedOne: {
+        en: '1 item imported.',
+        qc: '1 élément importé.',
+    },
+    importedMany: {
+        en: '{n} items imported.',
+        qc: '{n} éléments importés.',
+    },
+    importFound: {
+        en: '{source}: {n} found, {selected} selected',
+        qc: '{source} : {n} trouvés, {selected} sélectionnés',
+    },
+    selectAll: {
+        en: 'Select all',
+        qc: 'Tout sélectionner',
+    },
+    selectNone: {
+        en: 'Select none',
+        qc: 'Tout désélectionner',
+    },
+    skipDuplicates: {
+        en: 'Skip duplicates',
+        qc: 'Ignorer les doublons',
+    },
+    alreadySaved: {
+        en: 'Already saved',
+        qc: 'Déjà enregistré',
+    },
+    importSkippedOne: {
+        en: '1 row could not be imported',
+        qc: '1 ligne n’a pas pu être importée',
+    },
+    importSkippedMany: {
+        en: '{n} rows could not be imported',
+        qc: '{n} lignes n’ont pas pu être importées',
+    },
+    importing: {
+        en: 'Importing {done} of {total}…',
+        qc: 'Importation {done} sur {total}…',
+    },
+    importOne: {
+        en: 'Import 1 item',
+        qc: 'Importer 1 élément',
+    },
+    importMany: {
+        en: 'Import {n} items',
+        qc: 'Importer {n} éléments',
+    },
+    saveNever: {
+        en: 'Never for this website',
+        qc: 'Jamais pour ce site',
+    },
+    fieldButton: {
+        en: 'Open VaultWares',
+        qc: 'Ouvrir VaultWares',
+    },
+    codeCopied: {
+        en: '2FA code copied',
+        qc: 'Code 2FA copié',
+    },
+    codeCopy: {
+        en: 'Copy code',
+        qc: 'Copier le code',
+    },
+    codeFill: {
+        en: 'Fill code',
+        qc: 'Remplir le code',
+    },
+    confirmCardFrameFill: {
+        en: 'Fill card details into {host}?',
+        qc: 'Remplir les détails de la carte dans {host} ?',
+    },
+    mpRestorePinLabel: {
+        en: 'Local PIN (at least 4 characters)',
+        qc: 'NIP local (au moins 4 caractères)',
+    },
+    pinMinLengthError: {
+        en: 'Choose a local PIN of at least 4 characters.',
+        qc: 'Choisissez un NIP local d’au moins 4 caractères.',
+    },
+    enrollCheckingStatus: {
+        en: 'Checking device status…',
+        qc: 'Vérification de l’état de l’appareil…',
+    },
+    enrollUnlockFirst: {
+        en: 'Unlock the vault first — the key being wrapped only exists while it is open.',
+        qc: 'Déverrouillez d’abord le coffre — la clé à protéger n’existe que lorsqu’il est ouvert.',
+    },
+    enrollPasswordPlaceholder: {
+        en: 'At least {n} characters',
+        qc: 'Au moins {n} caractères',
+    },
+    enrollCharactersCount: {
+        en: '{count}/{min} characters',
+        qc: '{count}/{min} caractères',
+    },
+    enrollConfirmLabel: {
+        en: 'Confirm',
+        qc: 'Confirmer',
+    },
+    enrollPasswordMismatch: {
+        en: 'The two entries do not match.',
+        qc: 'Les deux entrées ne correspondent pas.',
+    },
+    enrollNoRecoveryNote: {
+        en: 'Your items are not re-encrypted — this wraps the existing key, so nothing in the vault changes and a later password change will not touch them either. There is no recovery if you forget it.',
+        qc: 'Vos éléments ne sont pas rechiffrés — ceci enveloppe la clé existante, donc rien ne change dans le coffre et un changement ultérieur ne les touchera pas non plus. Aucune récupération n’est possible en cas d’oubli.',
+    },
+    enrollBusy: {
+        en: 'Enrolling…',
+        qc: 'Inscription…',
+    },
+    enrollSetAction: {
+        en: 'Set master password',
+        qc: 'Définir le mot de passe maître',
+    },
+    enrollFailed: {
+        en: 'Enrollment failed.',
+        qc: 'L’inscription a échoué.',
+    },
+    enrollOtherDevicesTitle: {
+        en: 'Other devices',
+        qc: 'Autres appareils',
+    },
+    enrollUnreachableNote: {
+        en: 'vault-warden is unreachable, so this shows local state only. Check the sync server address in Settings and that the host is on your tailnet.',
+        qc: 'vault-warden est injoignable, seul l’état local est affiché. Vérifiez l’adresse du serveur de synchronisation dans Paramètres et que l’hôte est sur votre tailnet.',
+    },
+    enrollHowToConnectOther: {
+        en: 'On another device, open the vault and choose “I already have a master password”. Your PIN stays local to this browser.',
+        qc: 'Sur un autre appareil, ouvrez le coffre et choisissez « J’ai déjà un mot de passe maître ». Votre NIP reste local à ce navigateur.',
+    },
+    enrollDoneToast: {
+        en: 'Master password set.',
+        qc: 'Mot de passe maître défini.',
+    },
+    enrollStateUninitialised: {
+        en: 'Finish setup before enabling other devices.',
+        qc: 'Terminez la configuration avant d’activer d’autres appareils.',
+    },
+    enrollStateLocalOnly: {
+        en: 'This vault exists on this browser only. Set a master password to open it from your phone.',
+        qc: 'Ce coffre n’existe que dans ce navigateur. Définissez un mot de passe maître pour l’ouvrir sur votre téléphone.',
+    },
+    enrollStateEnrolled: {
+        en: 'Other devices can open this vault with your master password. Enrolled {date}.',
+        qc: 'D’autres appareils peuvent ouvrir ce coffre avec votre mot de passe maître. Activé le {date}.',
+    },
+    enrollStateRemoteAvailable: {
+        en: 'This account already has a master password. Enter it to bring this device online.',
+        qc: 'Ce compte possède déjà un mot de passe maître. Entrez-le pour synchroniser cet appareil.',
+    },
+    enrollErrMinLength: {
+        en: 'Use at least {n} characters. This one is wrapped on the server, where a short password can be attacked offline.',
+        qc: 'Utilisez au moins {n} caractères. Cette clé est stockée sur le serveur, où un mot de passe court peut être attaqué hors ligne.',
+    },
+    enrollErrDigitsOnly: {
+        en: 'Digits alone are guessable at this length. Use a passphrase.',
+        qc: 'Des chiffres seuls sont faciles à deviner à cette longueur. Utilisez une phrase secrète.',
+    },
+    mobileFieldSite: {
+        en: 'Site',
+        qc: 'Site',
+    },
+    mobileFieldEmail: {
+        en: 'Email',
+        qc: 'Courriel',
+    },
+    mobileFieldUsername: {
+        en: 'Username',
+        qc: 'Nom d’utilisateur',
+    },
+    mobileFieldPassword: {
+        en: 'Password',
+        qc: 'Mot de passe',
+    },
+    mobileFieldNotes: {
+        en: 'Notes',
+        qc: 'Notes',
+    },
+    mobileFieldNote: {
+        en: 'Note',
+        qc: 'Note',
+    },
+    mobileFieldHolder: {
+        en: 'Cardholder',
+        qc: 'Titulaire',
+    },
+    mobileFieldNumber: {
+        en: 'Number',
+        qc: 'Numéro',
+    },
+    mobileFieldExpires: {
+        en: 'Expires',
+        qc: 'Expiration',
+    },
+    mobileFieldCvv: {
+        en: 'CVV',
+        qc: 'CVV',
+    },
+    mobileFieldName: {
+        en: 'Name',
+        qc: 'Nom',
+    },
+    mobileFieldStreet: {
+        en: 'Street',
+        qc: 'Rue',
+    },
+    mobileFieldCity: {
+        en: 'City',
+        qc: 'Ville',
+    },
+    mobileFieldRegion: {
+        en: 'Region',
+        qc: 'Province ou région',
+    },
+    mobileFieldPostal: {
+        en: 'Postal code',
+        qc: 'Code postal',
+    },
+    mobileFieldCountry: {
+        en: 'Country',
+        qc: 'Pays',
+    },
+    mobileFieldPhone: {
+        en: 'Phone',
+        qc: 'Téléphone',
+    },
+    mobileFieldIssuer: {
+        en: 'Issuer',
+        qc: 'Émetteur',
+    },
+    mobileAccount: {
+        en: 'Account',
+        qc: 'Compte',
+    },
+    mobileInstallTap: {
+        en: 'Add this to your Home Screen — tap',
+        qc: 'Ajoutez ceci à votre écran d’accueil — touchez',
+    },
+    mobileShare: {
+        en: 'Share',
+        qc: 'Partager',
+    },
+    mobileInstallThen: {
+        en: 'then',
+        qc: 'puis',
+    },
+    mobileAdd: {
+        en: 'Add',
+        qc: 'Ajouter',
+    },
+    mobileInstallAdd: {
+        en: 'Add to Home Screen',
+        qc: 'Sur l’écran d’accueil',
+    },
+    mobileInstallWhy: {
+        en: 'Safari clears the offline copy after about a week otherwise.',
+        qc: 'Sinon, Safari efface la copie hors ligne après environ une semaine.',
+    },
+    mobileInstallDismiss: {
+        en: 'Don’t show again',
+        qc: 'Ne plus afficher',
+    },
+    mobileUnreachableTitle: {
+        en: 'Can’t reach the vault',
+        qc: 'Coffre injoignable',
+    },
+    mobileUnreachableBody: {
+        en: 'vault-warden answers only on the tailnet. Check that Tailscale is connected on this phone, then try again.',
+        qc: 'vault-warden ne répond que sur le tailnet. Vérifiez que Tailscale est connecté sur ce téléphone, puis réessayez.',
+    },
+    mobileTryAgain: {
+        en: 'Try again',
+        qc: 'Réessayer',
+    },
+    mobileNotEnrolledTitle: {
+        en: 'No master password yet',
+        qc: 'Aucun mot de passe maître',
+    },
+    mobileNotEnrolledBody: {
+        en: 'This phone opens the vault with a master password, and none has been set. Open the extension on your computer and set one there first.',
+        qc: 'Ce téléphone ouvre le coffre avec un mot de passe maître, et aucun n’est défini. Ouvrez l’extension sur votre ordinateur et définissez-en un d’abord.',
+    },
+    mobileCheckAgain: {
+        en: 'Check again',
+        qc: 'Vérifier de nouveau',
+    },
+    mobileWrongPassword: {
+        en: 'That password does not open this vault.',
+        qc: 'Ce mot de passe n’ouvre pas ce coffre.',
+    },
+    mobileUnlockingAs: {
+        en: 'Unlocking as',
+        qc: 'Déverrouillage en tant que',
+    },
+    mobileDeriving: {
+        en: 'Deriving key…',
+        qc: 'Dérivation de la clé…',
+    },
+    mobileUnlock: {
+        en: 'Unlock',
+        qc: 'Déverrouiller',
+    },
+    mobileArgonNote: {
+        en: 'Argon2id runs on this phone; the password never leaves it.',
+        qc: 'Argon2id s’exécute sur ce téléphone; le mot de passe ne le quitte jamais.',
+    },
+    mobileAuthenticator: {
+        en: 'Authenticator',
+        qc: 'Authentificateur',
+    },
+    mobileCopyField: {
+        en: 'Copy: {label}',
+        qc: 'Copier : {label}',
+    },
+    mobileHideField: {
+        en: 'Hide: {label}',
+        qc: 'Masquer : {label}',
+    },
+    mobileShowField: {
+        en: 'Show: {label}',
+        qc: 'Afficher : {label}',
+    },
+    mobileOneTimeCode: {
+        en: 'One-time code',
+        qc: 'Code à usage unique',
+    },
+    mobilePasskeyNote: {
+        en: 'This page cannot sign in with passkeys. Use the browser extension, or the VaultWarden iPhone app.',
+        qc: 'Cette page ne peut pas se connecter avec des clés d’accès. Utilisez l’extension de navigateur ou l’application iPhone VaultWarden.',
+    },
+    mobileBack: {
+        en: 'Back to the list',
+        qc: 'Retour à la liste',
+    },
+    mobileConnecting: {
+        en: 'Connecting…',
+        qc: 'Connexion…',
+    },
+    mobileSearch: {
+        en: 'Search {n} items',
+        qc: 'Rechercher parmi {n} éléments',
+    },
+    mobileLock: {
+        en: 'Lock the vault',
+        qc: 'Verrouiller le coffre',
+    },
+    mobileEmpty: {
+        en: 'This vault has no items yet.',
+        qc: 'Ce coffre ne contient encore aucun élément.',
+    },
+    mobileNoMatch: {
+        en: 'Nothing matches “{query}”.',
+        qc: 'Aucun résultat pour « {query} ».',
+    },
+    mobileCopied: {
+        en: '{label} copied — clears in {time}',
+        qc: '{label} : copié — effacé dans {time}',
+    },
+    mobileClipboardCleared: {
+        en: 'Clipboard cleared',
+        qc: 'Presse-papiers effacé',
+    },
+    mobileUnreadable: {
+        en: 'Items on the server that this vault’s key cannot open, and so are not shown: {n}. Usually left behind by a key change; they can no longer be opened.',
+        qc: 'Éléments sur le serveur que la clé de ce coffre ne peut pas ouvrir, donc non affichés : {n}. Ils restent généralement d’un changement de clé et ne peuvent plus être ouverts.',
+    },
+    restoreNotEnrolled: {
+        en: 'This account has no master password yet.',
+        qc: 'Ce compte n’a pas encore de mot de passe maître.',
+    },
+    restoreWrongPassword: {
+        en: 'Incorrect master password.',
+        qc: 'Mot de passe maître incorrect.',
+    },
+    restoreNoKeychain: {
+        en: 'The server has no keys for this account.',
+        qc: 'Le serveur n’a aucune clé pour ce compte.',
+    },
+    enrollLocked: {
+        en: 'Unlock the vault before setting a master password.',
+        qc: 'Déverrouillez le coffre avant de définir un mot de passe maître.',
+    },
+    importRepeated: {
+        en: 'Repeated in this file',
+        qc: 'Répété dans ce fichier',
+    },
+    importBadZip: {
+        en: 'This ZIP file is damaged or is not a ZIP file.',
+        qc: 'Ce fichier ZIP est endommagé ou n’en est pas un.',
+    },
+    importZipUnsupported: {
+        en: 'This ZIP file uses a format that cannot be read here.',
+        qc: 'Ce fichier ZIP utilise un format illisible ici.',
+    },
+    importZipTooBig: {
+        en: 'This ZIP file holds more than 64 MB of data to import.',
+        qc: 'Ce fichier ZIP contient plus de 64 Mo de données à importer.',
+    },
+    importBadJson: {
+        en: 'This is not a valid JSON file.',
+        qc: 'Ce fichier JSON n’est pas valide.',
+    },
+    importNoVaults: {
+        en: 'No vaults found. Is this a Proton Pass export?',
+        qc: 'Aucun coffre trouvé. Est-ce bien une exportation Proton Pass?',
+    },
+    importNoRows: {
+        en: 'The file has no data rows.',
+        qc: 'Le fichier ne contient aucune donnée.',
+    },
+    importNoPasswordColumn: {
+        en: 'No password column found. Supported: Proton Pass (.zip/.json/.csv), Bitwarden, Chrome, LastPass and 1Password CSV.',
+        qc: 'Aucune colonne de mot de passe trouvée. Formats acceptés : Proton Pass (.zip/.json/.csv), Bitwarden, Chrome, LastPass et CSV 1Password.',
+    },
+    importZipEmpty: {
+        en: 'No data.json or .csv file found in this ZIP file.',
+        qc: 'Aucun fichier data.json ou .csv trouvé dans ce fichier ZIP.',
     },
 } satisfies StringTable;
 

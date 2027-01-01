@@ -17,42 +17,15 @@
  * with the repo's own TypeScript and runs them on Node's WebCrypto.
  */
 
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { compile } from './_compile.mjs';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SIGNATURE_ROUNDS = 300;
 
 /* ------------------------------------------------------------------ build */
 
-const outDir = mkdtempSync(join(tmpdir(), 'vw-webauthn-'));
-
-function buildModulesUnderTest() {
-    const tsc = join(ROOT, 'node_modules', 'typescript', 'bin', 'tsc');
-    execFileSync(process.execPath, [
-        tsc,
-        join(ROOT, 'src/webauthn/encoding.ts'),
-        join(ROOT, 'src/webauthn/authenticator.ts'),
-        join(ROOT, 'src/webauthn/types.ts'),
-        '--outDir', outDir,
-        '--module', 'ES2020',
-        '--target', 'ES2020',
-        '--moduleResolution', 'bundler',
-        '--lib', 'ES2020,DOM',
-        '--strict',
-        '--skipLibCheck',
-    ], { stdio: 'inherit' });
-
-    // tsc emits the repo's extensionless imports; Node's ESM loader needs them.
-    const authPath = join(outDir, 'authenticator.js');
-    writeFileSync(
-        authPath,
-        readFileSync(authPath, 'utf8').replace(/from '\.\/(\w+)'/g, "from './$1.js'"),
-    );
-}
+const { outDir, clean } = compile(['src/webauthn/service.ts'], '.vw-webauthn-build');
 
 /* -------------------------------------------------------------- utilities */
 
@@ -167,9 +140,8 @@ const ORIGIN = 'https://example.com';
 const RP_ID = 'example.com';
 
 async function main() {
-    buildModulesUnderTest();
     const { makeCredential, getAssertion, isRpIdAllowed } =
-        await import(pathToFileURL(join(outDir, 'authenticator.js')).href);
+        await import(pathToFileURL(join(outDir, 'webauthn', 'authenticator.js')).href);
 
     const createChallenge = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
 
@@ -308,6 +280,11 @@ async function main() {
     check('rpId policy: plain http rejected', !isRpIdAllowed('example.com', 'http://example.com'));
     check('rpId policy: http://localhost allowed for development', isRpIdAllowed('localhost', 'http://localhost:3000'));
 
+    check('rpId policy: a suffix strangers share is nobody\'s', !isRpIdAllowed('ca', 'https://vaultwares.ca')
+        && !isRpIdAllowed('co.uk', 'https://a.co.uk') && !isRpIdAllowed('github.io', 'https://a.github.io'));
+
+    await serviceRules();
+
     const failed = results.filter(r => !r.ok);
     console.log(`\n${results.length - failed.length}/${results.length} checks passed`);
     if (failed.length) {
@@ -316,8 +293,60 @@ async function main() {
     }
 }
 
+/** Which saved passkey answers which site, and when the browser is left to it. */
+async function serviceRules() {
+    const { prepareCeremony, performCreate, performGet, isRelatedRpId } = await import(pathToFileURL(join(outDir, 'webauthn', 'service.js')).href);
+    const items = [];
+    let unlocked = true;
+    const near = rpId => items.filter(item => isRelatedRpId(rpId, item.metadata.domain));
+    const vault = {
+        isUnlocked: async () => unlocked,
+        mayHavePasskey: async (rpId, exact) => near(rpId).some(item => !exact || item.metadata.domain === rpId),
+        listPasskeys: async rpId => near(rpId).map(item => ({ itemId: item.id, passkey: item.data })),
+        createItem: async (itemType, data, metadata) => { const item = { id: String(items.length), itemType, data, metadata }; items.push(item); return item; },
+        touchItem: async () => {},
+    };
+    const challenge = 'Y2hhbGxlbmdl';
+    const creation = (rpId, name, extra = {}) => ({ challenge, rp: { id: rpId, name: rpId }, user: { id: 'dXNlcg', name, displayName: name }, pubKeyCredParams: [{ type: 'public-key', alg: -7 }], ...extra });
+    const ask = (origin, options = {}) => prepareCeremony('get', origin, { challenge, ...options }, vault, true);
+    const refused = async run => run().then(() => '', error => error.errorName);
+
+    const main = await performCreate('https://vaultwares.ca', creation('vaultwares.ca', 'main', { credProps: true }), vault);
+    const subExample = await performCreate('https://example.vaultwares.ca', creation('example.vaultwares.ca', 'example'), vault);
+    await performCreate('https://subdomain.vaultwares.ca', creation('subdomain.vaultwares.ca', 'subdomain'), vault);
+
+    const names = async (origin, rpId) => (await ask(origin, { rpId })).accounts.map(account => account.userName).join();
+    check('passkeys: a subdomain gets its own only', await names('https://example.vaultwares.ca') === 'example', await names('https://example.vaultwares.ca'));
+    check('passkeys: a sibling subdomain cannot probe or assert another subdomain\'s passkey via parent rpId + allowCredentials',
+        (await ask('https://subdomain.vaultwares.ca', { rpId: 'vaultwares.ca', allowCredentials: [{ type: 'public-key', id: subExample.id }] })).hasPasskey === false
+        && await refused(() => performGet('https://subdomain.vaultwares.ca', { challenge, rpId: 'vaultwares.ca', allowCredentials: [{ type: 'public-key', id: subExample.id }] }, vault, subExample.id)) === 'NotAllowedError');
+    check('passkeys: the main domain gets its own only', await names('https://vaultwares.ca') === 'main');
+    check('passkeys: a subdomain asking for the main domain gets that one', await names('https://example.vaultwares.ca', 'vaultwares.ca') === 'main');
+    check('passkeys: told they work without a user name', main.clientExtensionResults.credProps?.rk === true);
+    check('passkeys: a site with none is left to the browser', (await ask('https://other.example')).hasPasskey === false);
+    check('passkeys: so is one asking for keys the vault lacks', (await ask('https://vaultwares.ca', { allowCredentials: [{ type: 'public-key', id: 'AAAA' }] })).hasPasskey === false);
+    check('passkeys: an account that has one is not given another',
+        await refused(() => performCreate('https://vaultwares.ca', creation('vaultwares.ca', 'main', { excludeCredentials: [{ type: 'public-key', id: main.id }] }), vault)) === 'InvalidStateError');
+
+    unlocked = false;
+    check('passkeys: a locked vault knows which sites it has one for',
+        (await ask('https://vaultwares.ca')).hasPasskey === true && (await ask('https://other.vaultwares.ca')).hasPasskey === false);
+    unlocked = true;
+
+    // As another manager writes them: plain base64, with characters that differ.
+    const bytes = Buffer.from([251, 255, 254, 62, 63, 250]);
+    items.push({ id: 'imported', data: { ...items[0].data, rpId: 'imported.example', credentialId: bytes.toString('base64'), userHandle: bytes.toString('base64'), userName: 'imported' }, metadata: { domain: 'imported.example' } });
+    const id = bytes.toString('base64url');
+    const found = await ask('https://imported.example', { allowCredentials: [{ type: 'public-key', id }] });
+    check('passkeys: an imported ID in plain base64 is recognised', found.accounts[0]?.credentialId === id, JSON.stringify(found.accounts));
+    const signed = await performGet('https://imported.example', { challenge, allowCredentials: [{ type: 'public-key', id }] }, vault, id);
+    check('passkeys: and goes back in the spelling sites use', signed.id === id && signed.response.userHandle === id);
+    check('passkeys: a choice outside the site\'s list is refused',
+        await refused(() => performGet('https://vaultwares.ca', { challenge, allowCredentials: [{ type: 'public-key', id: 'AAAA' }] }, vault, main.id)) === 'NotAllowedError');
+}
+
 try {
     await main();
 } finally {
-    rmSync(outDir, { recursive: true, force: true });
+    clean();
 }

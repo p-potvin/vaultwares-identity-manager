@@ -30,11 +30,11 @@ export function KitRestorePanel({ variant = 'console', onRestored }: {
     const warm = variant === 'warm';
 
     const labelClass = warm
-        ? 'block text-xs font-medium text-[#161320]/70 mb-1.5'
-        : 'block text-xs font-medium text-vw-console-text-secondary mb-1.5';
+        ? 'block text-xs font-medium text-t-ink mb-1.5'
+        : 'block text-xs font-medium text-t-dim mb-1.5';
     const inputClass = warm
-        ? 'w-full px-3 py-2 bg-white border border-[#161320]/10 rounded-lg text-sm text-[#161320] focus:outline-none focus:border-vw-gold'
-        : 'w-full px-3 py-2 bg-vw-console-surface border border-vw-console-border rounded-lg text-sm text-white focus:outline-none focus:border-vw-gold';
+        ? 'w-full px-3 py-2 bg-t-panel border border-t-line rounded-xl text-sm text-t-ink focus:outline-none focus:border-t-accent'
+        : 'w-full px-3 py-2 bg-t-surface border border-t-line rounded-xl text-sm text-t-ink focus:outline-none focus:border-t-accent';
 
     const pickFile = async (file: File | undefined) => {
         if (!file) return;
@@ -78,8 +78,8 @@ export function KitRestorePanel({ variant = 'console', onRestored }: {
 
     if (done) {
         return (
-            <p className={`flex items-center gap-2 text-sm ${warm ? 'text-[#161320]' : 'text-white'}`}>
-                <Check className="w-4 h-4 text-vw-signal-online flex-shrink-0" />
+            <p className={`flex items-center gap-2 text-sm ${warm ? 'text-t-ink' : 'text-t-ink'}`}>
+                <Check className="w-4 h-4 text-t-online flex-shrink-0" />
                 <span>{doneMessage || t('kitRestoreSuccess')}</span>
             </p>
         );
@@ -99,10 +99,10 @@ export function KitRestorePanel({ variant = 'console', onRestored }: {
                 <button
                     type="button"
                     onClick={() => fileInput.current?.click()}
-                    className={`w-full py-2.5 border border-dashed rounded-lg text-sm flex items-center justify-center gap-2 transition-colors ${
+                    className={`w-full py-2.5 border border-dashed rounded-xl text-sm flex items-center justify-center gap-2 transition-colors ${
                         warm
-                            ? 'border-[#161320]/20 text-[#161320]/70 hover:bg-white'
-                            : 'border-vw-console-border text-vw-console-text-secondary hover:bg-vw-console-surface'
+                            ? 'border-t-line text-t-ink hover:bg-t-panel'
+                            : 'border-t-line text-t-dim hover:bg-t-surface'
                     }`}
                 >
                     <FileUp className="w-4 h-4" />
@@ -121,13 +121,13 @@ export function KitRestorePanel({ variant = 'console', onRestored }: {
                 />
             </div>
             {error && (
-                <p className={`text-xs ${warm ? 'text-red-600' : 'text-vw-signal-alert'}`}>{error}</p>
+                <p className={`text-xs ${warm ? 'text-t-alert' : 'text-t-alert'}`}>{error}</p>
             )}
             <button
                 type="button"
                 onClick={restore}
-                disabled={busy || !kitEncoded || !pin}
-                className="w-full py-2.5 bg-vw-gold text-white rounded-lg text-sm font-medium hover:bg-[#C69431] disabled:opacity-50 flex items-center justify-center gap-2"
+                disabled={busy || !kitEncoded || pin.trim().length < 4}
+                className="w-full py-2.5 bg-t-accent-fill text-t-on-accent rounded-xl text-sm font-medium hover:brightness-105 disabled:opacity-50 flex items-center justify-center gap-2"
             >
                 {busy && <Loader2 className="w-4 h-4 animate-spin" />}
                 {t('kitRestoreAction')}

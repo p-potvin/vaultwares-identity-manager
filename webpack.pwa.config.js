@@ -66,6 +66,8 @@ const app = {
             template: './src/mobile/index.html',
             filename: 'index.html',
             chunks: ['mobile'],
+            templateParameters: { version },
+            minify: { collapseWhitespace: true, removeComments: false },
         }),
         new CopyWebpackPlugin({
             patterns: [

@@ -161,9 +161,13 @@ function buildAssertionCredential(result: SerializedAssertionResponse): PublicKe
 
 /* -------------------------------------------------------------- overrides */
 
-const credentials = navigator.credentials;
-const nativeCreate = credentials.create.bind(credentials);
-const nativeGet = credentials.get.bind(credentials);
+// Absent on plain http pages, where the browser offers no passkeys either.
+const credentials: CredentialsContainer | undefined = navigator.credentials;
+const nativeCreate = credentials?.create.bind(credentials);
+const nativeGet = credentials?.get.bind(credentials);
+/** A sandboxed frame has no origin to sign for, nor one to address messages to. */
+const usable = !!credentials && window.isSecureContext && window.location.origin !== 'null'
+    && typeof PublicKeyCredential !== 'undefined';
 
 function nextRequestId(): string {
     requestCounter += 1;
@@ -178,10 +182,12 @@ function nextRequestId(): string {
 async function runCeremony<T extends PublicKeyCredential>(
     kind: 'create' | 'get',
     options: SerializedCreationOptions | SerializedRequestOptions,
+    conditional: boolean,
     signal: AbortSignal | undefined,
     build: (result: never) => T,
     native: () => Promise<Credential | null>,
 ): Promise<Credential | null> {
+    signal?.throwIfAborted();
     const requestId = nextRequestId();
 
     const onAbort = () => abortRequest(requestId);
@@ -189,12 +195,12 @@ async function runCeremony<T extends PublicKeyCredential>(
 
     try {
         const reply = await Promise.race([
-            sendToBridge({ requestId, kind, origin: window.location.origin, options }),
+            sendToBridge({ requestId, kind, origin: window.location.origin, conditional, options }),
             new Promise<never>((_, reject) => {
                 if (!signal) return;
                 signal.addEventListener(
                     'abort',
-                    () => reject(new DOMException('The operation was aborted.', 'AbortError')),
+                    () => reject(signal.reason),
                     { once: true },
                 );
             }),
@@ -213,9 +219,9 @@ async function runCeremony<T extends PublicKeyCredential>(
     }
 }
 
-credentials.create = async function create(options?: CredentialCreationOptions): Promise<Credential | null> {
+async function create(options?: CredentialCreationOptions): Promise<Credential | null> {
     const publicKey = options?.publicKey;
-    if (!publicKey) return nativeCreate(options);
+    if (!publicKey) return nativeCreate!(options);
 
     const serialized: SerializedCreationOptions = {
         challenge: toBase64url(publicKey.challenge),
@@ -232,26 +238,25 @@ credentials.create = async function create(options?: CredentialCreationOptions):
             ? { ...publicKey.authenticatorSelection }
             : undefined,
         attestation: publicKey.attestation,
+        credProps: publicKey.extensions?.credProps,
     };
 
     return runCeremony(
         'create',
         serialized,
+        (options as { mediation?: string }).mediation === 'conditional',
         options?.signal ?? undefined,
         buildAttestationCredential,
-        () => nativeCreate(options),
+        () => nativeCreate!(options),
     );
-};
+}
 
-credentials.get = async function get(options?: CredentialRequestOptions): Promise<Credential | null> {
+async function get(options?: CredentialRequestOptions): Promise<Credential | null> {
     const publicKey = options?.publicKey;
-    if (!publicKey) return nativeGet(options);
+    // `silent` promises no prompt of any kind, so it stays with the browser.
+    if (!publicKey || options?.mediation === 'silent') return nativeGet!(options);
 
-    // Conditional mediation is the passkey-in-autofill flow. We do not
-    // implement it yet, so hand it straight back to the browser rather than
-    // silently swallowing the request and leaving the field with no UI.
-    if (options?.mediation === 'conditional') return nativeGet(options);
-
+    const conditional = options?.mediation === 'conditional';
     const serialized: SerializedRequestOptions = {
         challenge: toBase64url(publicKey.challenge),
         rpId: publicKey.rpId,
@@ -263,28 +268,45 @@ credentials.get = async function get(options?: CredentialRequestOptions): Promis
     return runCeremony(
         'get',
         serialized,
+        conditional,
         options?.signal ?? undefined,
         buildAssertionCredential,
-        () => nativeGet(options),
+        async () => (conditional && !await nativeConditional() ? untilAborted(options?.signal) : nativeGet!(options)),
     );
-};
+}
 
 /* ------------------------------------------------------ capability probes */
 
-if (typeof PublicKeyCredential !== 'undefined') {
-    // The vault is always available to verify the user, so sites that gate
-    // their passkey UI on this probe will offer it.
-    PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable = async () => true;
+const nativeConditional: () => Promise<boolean> = usable && 'isConditionalMediationAvailable' in PublicKeyCredential
+    ? PublicKeyCredential.isConditionalMediationAvailable.bind(PublicKeyCredential)
+    : async () => false;
 
-    if ('isConditionalMediationAvailable' in PublicKeyCredential) {
-        // Left to the browser: claiming support without implementing the
-        // autofill flow makes sites render a passkey affordance that never
-        // resolves.
-        const nativeConditional = PublicKeyCredential.isConditionalMediationAvailable;
-        PublicKeyCredential.isConditionalMediationAvailable = nativeConditional.bind(PublicKeyCredential);
+/** A browser without passkeys in the field leaves such a request pending, not failed. */
+function untilAborted(signal: AbortSignal | null | undefined): Promise<never> {
+    return new Promise((_, reject) => signal?.addEventListener('abort', () => reject(signal.reason), { once: true }));
+}
+
+if (usable) {
+    credentials!.create = create;
+    credentials!.get = get;
+
+    // The vault can always verify the user and offer a passkey in the field, so
+    // sites that ask first will show their passkey options.
+    PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable = async () => true;
+    PublicKeyCredential.isConditionalMediationAvailable = async () => true;
+
+    const probes = PublicKeyCredential as unknown as { getClientCapabilities?: () => Promise<Record<string, boolean>> };
+    const nativeCapabilities = probes.getClientCapabilities?.bind(PublicKeyCredential);
+    if (nativeCapabilities) {
+        probes.getClientCapabilities = async () => ({
+            ...await nativeCapabilities(),
+            conditionalGet: true,
+            passkeyPlatformAuthenticator: true,
+            userVerifyingPlatformAuthenticator: true,
+        });
     }
 }
 
 // Version marker for support triage. Deliberately a DOM attribute rather than
 // a console log, per the VaultWares versioning rule.
-document.documentElement.setAttribute('data-vw-webauthn', __VW_VERSION__);
+document.documentElement?.setAttribute('data-vw-webauthn', __VW_VERSION__);

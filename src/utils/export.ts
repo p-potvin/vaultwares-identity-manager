@@ -1,4 +1,12 @@
 import type { VaultItem, LoginItem, CardItem, AddressItem, TotpItem, PasskeyItem } from '../types';
+import { folderOf, isTrashed, kindOf, noteText, sitesOf, totpOf } from './items';
+
+/** An address any authenticator reads, with everything the codes depend on. */
+function totpUri(item: VaultItem, name: string): string {
+    const totp = totpOf(item);
+    if (!totp) return '';
+    return `otpauth://totp/${encodeURIComponent(name)}?secret=${encodeURIComponent(totp.secret)}&digits=${totp.digits}&period=${totp.period}&algorithm=${totp.algorithm}`;
+}
 
 export function escapeCsvField(val: unknown): string {
     if (val === null || val === undefined) return '';
@@ -28,12 +36,12 @@ export function vaultItemsToCsv(items: VaultItem[]): string {
     const rows: string[] = [headers.join(',')];
 
     for (const item of items) {
-        if (item.deletedAt) continue;
+        if (item.deletedAt || isTrashed(item)) continue;
 
         let username = '';
         let email = '';
         let password = '';
-        let totpUri = '';
+        let totp = '';
         let urls = '';
         let note = '';
 
@@ -43,17 +51,13 @@ export function vaultItemsToCsv(items: VaultItem[]): string {
                 username = login.username ?? '';
                 email = login.email ?? '';
                 password = login.password ?? '';
-                if (login.totpSecret) {
-                    const account = email || username || 'Account';
-                    totpUri = `otpauth://totp/${encodeURIComponent(item.metadata.label)}:${encodeURIComponent(account)}?secret=${encodeURIComponent(login.totpSecret)}&digits=6&period=30`;
-                }
-                urls = login.url ? (login.url.startsWith('http') ? login.url : `https://${login.url}`) : '';
+                totp = totpUri(item, `${item.metadata.label}:${email || username || 'Account'}`);
+                urls = sitesOf(item).map(site => (site.startsWith('http') ? site : `https://${site}`)).join(',');
                 note = login.notes ?? '';
                 break;
             }
             case 'totp': {
-                const totp = item.data as TotpItem;
-                totpUri = `otpauth://totp/${encodeURIComponent(totp.label || item.metadata.label)}?secret=${encodeURIComponent(totp.secret)}&digits=${totp.digits}&period=${totp.period}&algorithm=${totp.algorithm}`;
+                totp = totpUri(item, (item.data as TotpItem).label || item.metadata.label);
                 break;
             }
             case 'card': {
@@ -81,17 +85,20 @@ export function vaultItemsToCsv(items: VaultItem[]): string {
             }
         }
 
-        const vaultTag = item.metadata.tags.find(t => t.startsWith('vault:'))?.slice(6) ?? 'Personal';
+        if (kindOf(item) === 'note') note = noteText(item);
+        // The file has no column for them, so they go where they can be read.
+        const custom = (item.data.customFields ?? []).map(field => `${field.name}: ${field.value}`).join('\n');
+        note = [note, custom].filter(Boolean).join('\n');
 
         const row = [
             escapeCsvField(item.metadata.label),
-            escapeCsvField(item.itemType),
+            escapeCsvField(kindOf(item)),
             escapeCsvField(username),
             escapeCsvField(email),
             escapeCsvField(password),
-            escapeCsvField(totpUri),
+            escapeCsvField(totp),
             escapeCsvField(urls),
-            escapeCsvField(vaultTag),
+            escapeCsvField(folderOf(item)),
             escapeCsvField(item.metadata.favorite ? 'true' : 'false'),
             escapeCsvField(note),
             escapeCsvField(item.createdAt),

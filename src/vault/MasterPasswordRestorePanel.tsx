@@ -1,13 +1,24 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { KeyRound, Loader2, Check, Eye, EyeOff } from 'lucide-react';
 import { t } from '../i18n/strings';
+import { DEFAULT_SETTINGS } from '../types';
 
 /**
  * Bootstraps this browser from the master password enrolled on vault-warden.
  *
- * Pulls the wrapped account key and sealed keychain, sets an optional local PIN
- * for quick unlock, and immediately syncs items down.
+ * Pulls the wrapped account key and sealed keychain, sets the local PIN that
+ * opens the vault from then on, and immediately syncs items down.
  */
+function originPatternFromUrl(rawUrl: string): string | null {
+    try {
+        const parsed = new URL(rawUrl.trim());
+        if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+        return `${parsed.origin}/*`;
+    } catch {
+        return null;
+    }
+}
+
 export function MasterPasswordRestorePanel({
     variant = 'console',
     onRestored,
@@ -17,25 +28,49 @@ export function MasterPasswordRestorePanel({
 }) {
     const [password, setPassword] = useState('');
     const [pin, setPin] = useState('');
+    // A fresh install has no settings page yet, so the server is chosen here.
+    const [server, setServer] = useState(DEFAULT_SETTINGS.syncServerUrl);
     const [reveal, setReveal] = useState(false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     const [doneMessage, setDoneMessage] = useState('');
 
+    useEffect(() => {
+        void chrome.runtime.sendMessage({ type: 'GET_SETTINGS' }).then((resp: { data?: { syncServerUrl?: string } }) => {
+            if (resp?.data?.syncServerUrl) setServer(resp.data.syncServerUrl);
+        });
+    }, []);
+
     const warm = variant === 'warm';
     const labelClass = warm
-        ? 'block text-xs font-medium text-[#161320]/70 mb-1.5'
-        : 'block text-xs font-medium text-vw-console-text-secondary mb-1.5';
+        ? 'block text-xs font-medium text-t-ink mb-1.5'
+        : 'block text-xs font-medium text-t-dim mb-1.5';
     const inputClass = warm
-        ? 'w-full px-3 py-2 bg-white border border-[#161320]/10 rounded-lg text-sm text-[#161320] focus:outline-none focus:border-vw-gold'
-        : 'w-full px-3 py-2 bg-vw-console-surface border border-vw-console-border rounded-lg text-sm text-white focus:outline-none focus:border-vw-gold';
+        ? 'w-full px-3 py-2 bg-t-panel border border-t-line rounded-xl text-sm text-t-ink focus:outline-none focus:border-t-accent'
+        : 'w-full px-3 py-2 bg-t-surface border border-t-line rounded-xl text-sm text-t-ink focus:outline-none focus:border-t-accent';
 
     const submit = async () => {
-        setBusy(true);
+        const cleanPin = pin.trim();
+        if (cleanPin.length < 4) {
+            setError(t('pinMinLengthError'));
+            return;
+        }
         setError('');
+        const syncServerUrl = server.trim().replace(/\/$/, '') || DEFAULT_SETTINGS.syncServerUrl;
+        const pattern = originPatternFromUrl(syncServerUrl);
+        // Asked before anything is awaited: Firefox only shows the prompt straight
+        // from the click. Access already given is answered without a prompt.
+        const access = pattern ? chrome.permissions?.request?.({ origins: [pattern] }) : undefined;
+        setBusy(true);
+        try {
+            await access;
+        } catch {
+            // Not askable here; the restore below reports what it could not reach.
+        }
+        await chrome.runtime.sendMessage({ type: 'SAVE_SETTINGS', payload: { syncServerUrl } });
         const resp = await chrome.runtime.sendMessage({
             type: 'BOOTSTRAP_FROM_MASTER_PASSWORD',
-            payload: { password, pin: pin.trim() || undefined },
+            payload: { password, pin: cleanPin },
         }) as {
             success: boolean;
             data?: { pulled?: number; foreign?: number; syncOk?: boolean; syncError?: string | null };
@@ -58,8 +93,8 @@ export function MasterPasswordRestorePanel({
 
     if (doneMessage) {
         return (
-            <p className={`flex items-center gap-2 text-sm ${warm ? 'text-[#161320]' : 'text-white'}`}>
-                <Check className="w-4 h-4 text-vw-signal-online flex-shrink-0" />
+            <p className={`flex items-center gap-2 text-sm ${warm ? 'text-t-ink' : 'text-t-ink'}`}>
+                <Check className="w-4 h-4 text-t-online flex-shrink-0" />
                 <span>{doneMessage}</span>
             </p>
         );
@@ -80,10 +115,10 @@ export function MasterPasswordRestorePanel({
                     <button
                         type="button"
                         onClick={() => setReveal(!reveal)}
-                        className={`px-3 rounded-lg border ${
+                        className={`px-3 rounded-xl border ${
                             warm
-                                ? 'bg-white border-[#161320]/10 text-[#161320]/70 hover:text-[#161320]'
-                                : 'bg-vw-console-surface border-vw-console-border text-vw-console-text-secondary hover:text-white'
+                                ? 'bg-t-panel border-t-line text-t-ink hover:text-t-ink'
+                                : 'bg-t-surface border-t-line text-t-dim hover:text-t-ink'
                         }`}
                     >
                         {reveal ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -91,24 +126,34 @@ export function MasterPasswordRestorePanel({
                 </div>
             </div>
             <div>
-                <label className={labelClass}>{t('mpRestorePinOptionalLabel')}</label>
+                <label className={labelClass}>{t('mpRestorePinLabel')}</label>
                 <input
                     type="password"
                     value={pin}
                     onChange={(e) => { setPin(e.target.value); setError(''); }}
-                    onKeyDown={(e) => e.key === 'Enter' && password && submit()}
+                    onKeyDown={(e) => e.key === 'Enter' && password && pin.trim().length >= 4 && submit()}
                     placeholder="••••"
                     className={inputClass}
                 />
             </div>
+            <label className="block">
+                <span className={labelClass}>{t('syncServerUrlLabel')}</span>
+                <input
+                    type="url"
+                    value={server}
+                    onChange={(e) => { setServer(e.target.value); setError(''); }}
+                    onKeyDown={(e) => e.key === 'Enter' && password && submit()}
+                    className={inputClass}
+                />
+            </label>
             {error && (
-                <p className={`text-xs ${warm ? 'text-red-600' : 'text-vw-signal-alert'}`}>{error}</p>
+                <p className={`text-xs ${warm ? 'text-t-alert' : 'text-t-alert'}`}>{error}</p>
             )}
             <button
                 type="button"
                 onClick={submit}
-                disabled={busy || !password}
-                className="w-full py-2.5 bg-vw-gold text-white rounded-lg text-sm font-medium hover:bg-[#C69431] disabled:opacity-50 flex items-center justify-center gap-2"
+                disabled={busy || !password || pin.trim().length < 4}
+                className="w-full py-2.5 bg-t-accent-fill text-t-on-accent rounded-xl text-sm font-medium hover:brightness-105 disabled:opacity-50 flex items-center justify-center gap-2"
             >
                 {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <KeyRound className="w-4 h-4" />}
                 {t('mpRestoreAction')}

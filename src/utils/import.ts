@@ -10,8 +10,11 @@
  * not something you can undo.
  */
 
-import type { ItemType, LoginItem, CardItem, AddressItem, TotpItem, PasskeyItem, VaultItemData, VaultItemMetadata } from '../types';
+import { t } from '../i18n/strings';
+import type { ItemType, LoginItem, CardItem, AddressItem, CustomField, NoteItem, TotpItem, PasskeyItem, VaultItem, VaultItemData, VaultItemMetadata } from '../types';
 import { getHost, normalizeStoredUrl } from './domain';
+import { kindOf, noteText } from './items';
+import { readTotp } from './totp';
 import { base64urlToBytes, bytesToBase64url, COSE_ALG_ES256 } from '../webauthn/encoding';
 
 export type ImportSource = 'proton' | 'bitwarden' | 'chrome' | 'lastpass' | 'onepassword' | 'csv';
@@ -22,6 +25,10 @@ export interface ImportCandidate {
     metadata: VaultItemMetadata;
     /** Set when an existing vault item looks like the same record. */
     duplicateOfId?: string;
+    /** Set when an earlier row of the same file is identical. */
+    repeated?: boolean;
+    /** What the record has and that saved login lacks, such as its 2FA key. */
+    fills?: Partial<LoginItem>;
 }
 
 export interface ParsedImport {
@@ -58,13 +65,16 @@ export async function extractZipFiles(buffer: ArrayBuffer | Uint8Array): Promise
     }
 
     if (eocdOffset === -1) {
-        throw new Error('Invalid ZIP archive: End of Central Directory signature not found.');
+        throw new Error(t('importBadZip'));
     }
 
     const cdOffset = view.getUint32(eocdOffset + 16, true);
     const totalEntries = view.getUint16(eocdOffset + 10, true);
     const decoder = new TextDecoder('utf-8');
     const files: Record<string, ExtractedZipEntry> = {};
+
+    const MAX_ZIP_UNCOMPRESSED_BYTES = 64 * 1024 * 1024;
+    let totalUncompressed = 0;
 
     let pos = cdOffset;
     for (let entryIndex = 0; entryIndex < totalEntries; entryIndex++) {
@@ -81,6 +91,12 @@ export async function extractZipFiles(buffer: ArrayBuffer | Uint8Array): Promise
 
         const name = decoder.decode(bytes.subarray(pos + 46, pos + 46 + nameLen));
 
+        // Skip attachment blobs and directories; import parsers only inspect metadata files.
+        if (!/\.(json|csv|tsv|txt|pgp)$/i.test(name)) {
+            pos += 46 + nameLen + extraLen + commentLen;
+            continue;
+        }
+
         if (localHeaderOffset + 30 <= bytes.length) {
             const localNameLen = view.getUint16(localHeaderOffset + 26, true);
             const localExtraLen = view.getUint16(localHeaderOffset + 28, true);
@@ -89,10 +105,14 @@ export async function extractZipFiles(buffer: ArrayBuffer | Uint8Array): Promise
 
             let uncompressedBytes: Uint8Array;
             if (compMethod === 0) {
+                totalUncompressed += compressedData.length;
+                if (totalUncompressed > MAX_ZIP_UNCOMPRESSED_BYTES) {
+                    throw new Error(t('importZipTooBig'));
+                }
                 uncompressedBytes = compressedData;
             } else if (compMethod === 8) {
                 if (typeof DecompressionStream === 'undefined') {
-                    throw new Error('DecompressionStream is not supported in this runtime.');
+                    throw new Error(t('importZipUnsupported'));
                 }
                 const ds = new DecompressionStream('deflate-raw');
                 const writer = ds.writable.getWriter();
@@ -104,7 +124,14 @@ export async function extractZipFiles(buffer: ArrayBuffer | Uint8Array): Promise
                 while (true) {
                     const { done, value } = await reader.read();
                     if (done) break;
-                    if (value) chunks.push(value);
+                    if (value) {
+                        totalUncompressed += value.length;
+                        if (totalUncompressed > MAX_ZIP_UNCOMPRESSED_BYTES) {
+                            await reader.cancel();
+                            throw new Error(t('importZipTooBig'));
+                        }
+                        chunks.push(value);
+                    }
                 }
 
                 const totalLength = chunks.reduce((acc, c) => acc + c.length, 0);
@@ -115,7 +142,7 @@ export async function extractZipFiles(buffer: ArrayBuffer | Uint8Array): Promise
                     writePos += chunk.length;
                 }
             } else {
-                throw new Error(`Unsupported ZIP compression method: ${compMethod}`);
+                throw new Error(t('importZipUnsupported'));
             }
 
             files[name] = {
@@ -237,6 +264,16 @@ function decodeMsgPack(bytes: Uint8Array, offset = 0): [any, number] {
         }
         return [obj, offset];
     }
+    // The wide forms: a passkey that has been used often, or a long blob.
+    if (b === 0xc6) {
+        const n = view.getUint32(offset, false);
+        offset += 4;
+        return [bytes.subarray(offset, offset + n), offset + n];
+    }
+    if (b === 0xca) return [view.getFloat32(offset, false), offset + 4];
+    if (b === 0xcb) return [view.getFloat64(offset, false), offset + 8];
+    if (b === 0xcf) return [Number(view.getBigUint64(offset, false)), offset + 8];
+    if (b === 0xd3) return [Number(view.getBigInt64(offset, false)), offset + 8];
     throw new Error(`Unsupported MessagePack tag 0x${b.toString(16)}`);
 }
 
@@ -374,6 +411,9 @@ export function parseProtonPasskey(pk: ProtonPasskeyRaw, fallbackLabel?: string)
  * commas mangles exactly the records people care most about keeping.
  */
 export function parseCsv(text: string): string[][] {
+    // Tabs or semicolons (a spreadsheet saved in French) in place of commas.
+    const header = text.slice(0, text.search(/[\r\n]|$/));
+    const separator = [',', '\t', ';'].reduce((best, c) => (header.split(c).length > header.split(best).length ? c : best));
     const rows: string[][] = [];
     let row: string[] = [];
     let field = '';
@@ -397,7 +437,7 @@ export function parseCsv(text: string): string[][] {
         }
 
         if (char === '"') { inQuotes = true; continue; }
-        if (char === ',') { row.push(field); field = ''; continue; }
+        if (char === separator) { row.push(field); field = ''; continue; }
         if (char === '\r') continue;
         if (char === '\n') {
             row.push(field);
@@ -446,6 +486,9 @@ function splitIdentifier(value: string): { email: string; username: string } {
 function loginCandidate(fields: {
     name?: string;
     url?: string;
+    /** Other sites the same account signs in to. */
+    urls?: string[];
+    customFields?: CustomField[];
     identifier?: string;
     email?: string;
     username?: string;
@@ -460,6 +503,7 @@ function loginCandidate(fields: {
 
     let email = (fields.email ?? '').trim();
     let username = (fields.username ?? '').trim();
+    if (!email && looksLikeEmail(username)) ({ email, username } = splitIdentifier(username));
     if (!email && !username && fields.identifier) {
         ({ email, username } = splitIdentifier(fields.identifier));
     }
@@ -472,6 +516,9 @@ function loginCandidate(fields: {
         notes: fields.notes || undefined,
         totpSecret: normalizeTotpSecret(fields.totp),
     };
+    const others = [...new Set((fields.urls ?? []).map(normalizeStoredUrl))].filter(other => other && other !== url);
+    if (others.length > 0) data.urls = others;
+    if (fields.customFields?.length) data.customFields = fields.customFields;
 
     return {
         itemType: 'login',
@@ -491,14 +538,16 @@ function normalizeTotpSecret(value?: string): string | undefined {
     if (!trimmed) return undefined;
 
     if (trimmed.toLowerCase().startsWith('otpauth://')) {
-        try {
-            const secret = new URL(trimmed).searchParams.get('secret');
-            return secret ? secret.toUpperCase() : undefined;
-        } catch {
-            return undefined;
-        }
+        const read = readTotp(trimmed);
+        // Kept as it is: a key we cannot read is still the user's only copy.
+        if (!read) return trimmed;
+        // Codes that are not the usual six digits every thirty seconds need the
+        // rest of the address too, or every code would be wrong.
+        const usual = read.digits === 6 && read.period === 30 && read.algorithm === 'SHA1';
+        return usual ? read.secret.toUpperCase() : trimmed;
     }
-    return trimmed.replace(/\s/g, '').toUpperCase();
+    const secret = trimmed.replace(/[\s-]/g, '').toUpperCase();
+    return readTotp(secret) ? secret : trimmed;
 }
 
 /* ---------------------------------------------------------------- proton */
@@ -508,7 +557,37 @@ interface ProtonExtraField {
     name?: string;
     type?: string;
     value?: string;
-    data?: { content?: string; totpUri?: string };
+    data?: { content?: string; totpUri?: string; timestamp?: string };
+}
+
+/** What a field holds, wherever this kind of field keeps it. */
+function protonField(field: ProtonExtraField | null | undefined): CustomField | null {
+    if (!field || typeof field !== 'object') return null;
+    const value = String(field.value ?? field.data?.totpUri ?? field.data?.content ?? field.data?.timestamp ?? '');
+    if (!value) return null;
+    return { name: field.fieldName || field.name || '', value, type: field.type === 'totp' ? 'totp' : field.type === 'hidden' ? 'hidden' : 'text' };
+}
+
+/** `privateKey` as `Private key`: Proton's own names for what has no field here. */
+function readableName(key: string): string {
+    const words = key.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
+    return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** Every value of an item not placed in a field of its own, so none is lost. */
+function leftovers(content: object, placed: string[]): CustomField[] {
+    const fields: CustomField[] = [];
+    for (const [key, value] of Object.entries(content)) {
+        if (placed.includes(key)) continue;
+        if (key === 'sections' && Array.isArray(value)) {
+            for (const section of value) fields.push(...(section?.sectionFields ?? []).map(protonField).filter(Boolean));
+        } else if (Array.isArray(value)) {
+            fields.push(...value.map(protonField).filter((field): field is CustomField => !!field));
+        } else if ((typeof value === 'string' && value) || typeof value === 'number') {
+            fields.push({ name: readableName(key), value: String(value), type: /private|password|secret|pin/i.test(key) ? 'hidden' : 'text' });
+        }
+    }
+    return fields;
 }
 
 interface ProtonItemContent {
@@ -570,12 +649,12 @@ export function parseProtonJson(text: string): ParsedImport {
     try {
         parsed = JSON.parse(text);
     } catch (e) {
-        throw new Error(`Not valid JSON: ${(e as Error).message}`);
+        throw new Error(t('importBadJson'));
     }
 
     const vaults = parsed.vaults ?? {};
     if (Object.keys(vaults).length === 0) {
-        throw new Error('No "vaults" object found — is this a Proton Pass export?');
+        throw new Error(t('importNoVaults'));
     }
 
     for (const vault of Object.values(vaults)) {
@@ -588,7 +667,7 @@ export function parseProtonJson(text: string): ParsedImport {
                 ? data.content
                 : {};
             const name = data?.metadata?.name ?? '';
-            let note = data?.metadata?.note ?? '';
+            const note = data?.metadata?.note ?? '';
             const favorite = Boolean(item.pinned);
 
             // state 0 is deleted, state 2 is Proton's trash.
@@ -598,21 +677,12 @@ export function parseProtonJson(text: string): ParsedImport {
             }
 
             let totpUri = content.totpUri ?? '';
-            if (Array.isArray(data?.extraFields)) {
-                const extraLines: string[] = [];
-                for (const ef of data.extraFields) {
-                    if (!ef || typeof ef !== 'object') continue;
-                    const efVal = ef.value ?? ef.data?.totpUri ?? ef.data?.content ?? '';
-                    if (ef.type === 'totp' && efVal && !totpUri) {
-                        totpUri = String(efVal);
-                    } else if (efVal) {
-                        const label = ef.fieldName || ef.name || 'Custom';
-                        extraLines.push(`${label}: ${efVal}`);
-                    }
-                }
-                if (extraLines.length > 0) {
-                    note = [note, ...extraLines].filter(Boolean).join('\n');
-                }
+            const customFields: CustomField[] = [];
+            for (const ef of Array.isArray(data?.extraFields) ? data.extraFields : []) {
+                const field = protonField(ef);
+                if (!field) continue;
+                if (field.type === 'totp' && !totpUri && data?.type === 'login') totpUri = field.value;
+                else customFields.push(field);
             }
 
             // Extract any WebAuthn passkeys attached to the item.
@@ -650,7 +720,7 @@ export function parseProtonJson(text: string): ParsedImport {
                     // If the login item was only a container for a passkey (no password,
                     // no username/email, no TOTP, no note), don't emit an empty login row.
                     const hasLoginFields = Boolean(
-                        content.itemEmail || content.itemUsername || content.password || totpUri || note
+                        content.itemEmail || content.itemUsername || content.password || totpUri || note || customFields.length > 0
                     );
                     if (!hasLoginFields && Array.isArray(content.passkeys) && content.passkeys.length > 0) {
                         break;
@@ -659,6 +729,8 @@ export function parseProtonJson(text: string): ParsedImport {
                     result.candidates.push(loginCandidate({
                         name,
                         url: allUrls[0] ?? '',
+                        urls: allUrls.slice(1),
+                        customFields,
                         email: content.itemEmail,
                         username: content.itemUsername,
                         password: content.password,
@@ -667,37 +739,20 @@ export function parseProtonJson(text: string): ParsedImport {
                         favorite,
                         tags: baseTags,
                     }));
-
-                    // Proton keeps every URL on one item; the extras become
-                    // their own entries so each host still matches.
-                    for (const extra of allUrls.slice(1)) {
-                        result.candidates.push(loginCandidate({
-                            name: `${name || getHost(extra)} (${getHost(extra)})`,
-                            url: extra,
-                            email: content.itemEmail,
-                            username: content.itemUsername,
-                            password: content.password,
-                            notes: note,
-                            totp: totpUri,
-                            favorite,
-                            tags: baseTags,
-                        }));
-                    }
                     break;
                 }
                 case 'creditCard': {
-                    const [month = '', year = ''] = (content.expirationDate ?? '').split(/[-/]/);
-                    const cardNotes = [
-                        note,
-                        content.pin ? `PIN: ${content.pin}` : '',
-                    ].filter(Boolean).join('\n');
+                    const [rawMonth = '', year = ''] = (content.expirationDate ?? '').split(/[-/]/);
+                    const month = rawMonth.trim() ? rawMonth.trim().padStart(2, '0') : '';
+                    if (content.pin) customFields.push({ name: 'PIN', value: content.pin, type: 'hidden' });
                     const card: CardItem = {
                         holderName: content.cardholderName ?? '',
                         cardNumber: (content.number ?? '').replace(/\s/g, ''),
                         expiryMonth: month,
                         expiryYear: year,
                         cvv: content.verificationNumber ?? '',
-                        notes: cardNotes || undefined,
+                        notes: note || undefined,
+                        customFields: customFields.length > 0 ? customFields : undefined,
                     };
                     result.candidates.push({
                         itemType: 'card',
@@ -717,6 +772,13 @@ export function parseProtonJson(text: string): ParsedImport {
                         country: content.countryOrRegion ?? '',
                         phone: content.phoneNumber || undefined,
                     };
+                    const others = [
+                        ...leftovers(content, ['fullName', 'streetAddress', 'city', 'stateOrProvince', 'zipOrPostalCode', 'countryOrRegion', 'phoneNumber',
+                            ...(content.fullName ? [] : ['firstName', 'middleName', 'lastName'])]),
+                        ...customFields,
+                        ...(note ? [{ name: 'Note', value: note, type: 'text' as const }] : []),
+                    ];
+                    if (others.length > 0) address.customFields = others;
                     result.candidates.push({
                         itemType: 'address',
                         data: address,
@@ -746,11 +808,20 @@ export function parseProtonJson(text: string): ParsedImport {
                     break;
                 }
                 case 'note': {
-                    // Stored as a login carrying only notes; the vault has no
-                    // dedicated note type yet.
                     result.candidates.push({
-                        itemType: 'login',
-                        data: { url: '', username: '', email: '', password: '', notes: note } satisfies LoginItem,
+                        itemType: 'note',
+                        data: { text: note, customFields: customFields.length > 0 ? customFields : undefined } satisfies NoteItem,
+                        metadata: { label: name || 'Imported note', tags: [...baseTags, 'note'], favorite },
+                    });
+                    break;
+                }
+                case 'sshKey':
+                case 'wifi':
+                case 'custom': {
+                    const fields = [...leftovers(content, []), ...customFields];
+                    result.candidates.push({
+                        itemType: 'note',
+                        data: { text: note, customFields: fields.length > 0 ? fields : undefined } satisfies NoteItem,
                         metadata: { label: name || 'Imported note', tags: [...baseTags, 'note'], favorite },
                     });
                     break;
@@ -787,11 +858,23 @@ const CSV_LAYOUTS: CsvLayout[] = [
             const type = (r[headerIndex(h, 'type')] ?? 'login').trim().toLowerCase();
             if (type && type !== 'login' && type !== 'alias' && type !== 'note') return null;
             const rawUrls = r[headerIndex(h, 'urls', 'url')] ?? '';
-            const firstUrl = rawUrls.split(/[;\n]/)[0]?.trim() ?? '';
+            const urls = rawUrls.split(/[;,\n]/).map(url => url.trim()).filter(Boolean);
+            const folder = headerIndex(h, 'vault') >= 0 ? (r[headerIndex(h, 'vault')] ?? '').trim() : '';
+            const tags = folder ? ['imported', `vault:${folder}`] : ['imported'];
             const pinnedVal = (r[headerIndex(h, 'pinned', 'favorite')] ?? '').toLowerCase();
+            if (type === 'note') {
+                const label = (r[headerIndex(h, 'title', 'name')] ?? '').trim();
+                return {
+                    itemType: 'note',
+                    data: { text: r[headerIndex(h, 'note', 'notes')] ?? '' },
+                    metadata: { label: label || 'Imported note', tags: [...tags, 'note'], favorite: pinnedVal === 'true' || pinnedVal === '1' },
+                };
+            }
             return loginCandidate({
                 name: r[headerIndex(h, 'title', 'name')],
-                url: firstUrl,
+                url: urls[0] ?? '',
+                urls: urls.slice(1),
+                tags,
                 email: r[headerIndex(h, 'email')],
                 username: r[headerIndex(h, 'username')],
                 password: r[headerIndex(h, 'password')],
@@ -871,7 +954,7 @@ const GENERIC_LAYOUT: CsvLayout = {
             name: r[headerIndex(h, 'name', 'title', 'site', 'nom')],
             url: r[headerIndex(h, 'url', 'uri', 'website', 'login_uri', 'adresse')],
             email: r[headerIndex(h, 'email', 'courriel')],
-            username: r[headerIndex(h, 'username', 'user', 'utilisateur')],
+            username: r[headerIndex(h, 'username', 'user', 'utilisateur', 'login')],
             password,
             notes: r[headerIndex(h, 'notes', 'note', 'extra')],
             totp: r[headerIndex(h, 'totp', 'otpauth', 'twofactor')],
@@ -882,7 +965,7 @@ const GENERIC_LAYOUT: CsvLayout = {
 export function parseCsvExport(text: string): ParsedImport {
     const rows = parseCsv(text);
     if (rows.length < 2) {
-        throw new Error('The file has no data rows.');
+        throw new Error(t('importNoRows'));
     }
 
     const headers = rows[0];
@@ -896,7 +979,7 @@ export function parseCsvExport(text: string): ParsedImport {
     };
 
     if (layout === GENERIC_LAYOUT && headerIndex(headers, 'password', 'pass', 'motdepasse') < 0) {
-        throw new Error('No password column found. Supported: Proton Pass (.zip/.json/.csv), Bitwarden, Chrome, LastPass, 1Password CSV.');
+        throw new Error(t('importNoPasswordColumn'));
     }
 
     for (let i = 1; i < rows.length; i++) {
@@ -916,6 +999,9 @@ export function parseCsvExport(text: string): ParsedImport {
 }
 
 /* --------------------------------------------------------------- dispatch */
+
+/** Thrown for a passphrase-protected Proton export; the panel words it. */
+export const ENCRYPTED_EXPORT = 'ENCRYPTED_EXPORT';
 
 export function parseImportFile(filename: string, text: string): ParsedImport {
     const lower = filename.toLowerCase();
@@ -962,23 +1048,37 @@ export async function parseImportInput(
             return parseProtonJson(dataEntry.text());
         }
 
+        if (Object.keys(extracted).some(name => name.toLowerCase().endsWith('.pgp'))) throw new Error(ENCRYPTED_EXPORT);
+
         const csvEntry = Object.values(extracted).find(e => e.name.toLowerCase().endsWith('.csv'));
         if (csvEntry) {
             return parseCsvExport(csvEntry.text());
         }
 
-        throw new Error('No "data.json" or ".csv" file found inside the ZIP archive.');
+        throw new Error(t('importZipEmpty'));
     }
 
     const text = new TextDecoder('utf-8').decode(bytes);
+    if (text.startsWith('-----BEGIN PGP') || filename.toLowerCase().endsWith('.pgp')) throw new Error(ENCRYPTED_EXPORT);
     return parseImportFile(filename, text);
 }
 
 /* -------------------------------------------------------------- dedupe */
 
+function missingFrom(saved: LoginItem, incoming: LoginItem): Partial<LoginItem> | undefined {
+    const fills: Partial<LoginItem> = {};
+    for (const key of ['email', 'username', 'password', 'totpSecret', 'notes'] as const) {
+        if (!saved[key] && incoming[key]) fills[key] = incoming[key];
+    }
+    return Object.keys(fills).length > 0 ? fills : undefined;
+}
+
 /**
  * Flags candidates that already exist, comparing host plus identifier for
- * logins and credentialId for passkeys.
+ * logins, credentialId for passkeys, and the content for the rest.
+ *
+ * A row repeated inside the file is flagged as `repeated`: the one
+ * it repeats is not saved yet, so there is no ID to point at.
  *
  * Marked rather than dropped: re-importing after adding entries by hand is
  * normal, and the user should see what will be skipped before it happens.
@@ -991,8 +1091,20 @@ export function markDuplicates(
 
     const seenLogins = new Map<string, string>();
     const seenPasskeys = new Map<string, string>();
+    const seenContents = new Map<string, string>();
+    /** Notes, cards and addresses have no account to compare, so their content is it. */
+    const contentKey = (item: Pick<VaultItem, 'itemType' | 'data' | 'metadata'>): string => {
+        switch (kindOf(item)) {
+            case 'note': return `note|${noteText(item as VaultItem).trim()}`;
+            case 'card': return `card|${(item.data as CardItem).cardNumber}`;
+            case 'address': return `address|${JSON.stringify([(item.data as AddressItem).fullName, (item.data as AddressItem).street, (item.data as AddressItem).zipCode])}`;
+            default: return '';
+        }
+    };
 
     for (const item of existing) {
+        const content = contentKey(item);
+        if (content) seenContents.set(content, item.id);
         if (item.itemType === 'login') {
             const login = item.data as LoginItem;
             const host = getHost(login.url) || item.metadata.domain || '';
@@ -1007,14 +1119,20 @@ export function markDuplicates(
         }
     }
 
+    const inFile = new Set<string>();
     return candidates.map(candidate => {
+        const exact = `${candidate.itemType}|${JSON.stringify(candidate.data)}|${candidate.itemType === 'login' ? '' : candidate.metadata.label}`;
+        if (inFile.has(exact)) return { ...candidate, repeated: true };
+        inFile.add(exact);
+        const same = seenContents.get(contentKey(candidate));
+        if (same) return { ...candidate, duplicateOfId: same };
         if (candidate.itemType === 'login') {
             const login = candidate.data as LoginItem;
             const host = getHost(login.url) || candidate.metadata.domain || '';
             for (const identifier of [login.email, login.username]) {
                 if (!identifier) continue;
                 const match = seenLogins.get(key(host, identifier));
-                if (match) return { ...candidate, duplicateOfId: match };
+                if (match) return { ...candidate, duplicateOfId: match, fills: missingFrom(existing.find(item => item.id === match)!.data as LoginItem, login) };
             }
         } else if (candidate.itemType === 'passkey') {
             const pk = candidate.data as PasskeyItem;

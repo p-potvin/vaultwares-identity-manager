@@ -1,4 +1,4 @@
-import { deriveKeyFromPin } from './kdf';
+import { deriveKeyFromPinFast } from './kdf';
 
 /**
  * Client side of the KDF worker: derive a PIN key without blocking the
@@ -14,13 +14,30 @@ import { deriveKeyFromPin } from './kdf';
 interface DeriveOk { id: number; key: Uint8Array }
 interface DeriveErr { id: number; error: string }
 
+interface PendingJob {
+    pin: string;
+    salt: Uint8Array;
+    resolve: (key: Uint8Array) => void;
+    reject: (e: Error) => void;
+}
+
 let worker: Worker | null | undefined;
-const jobs = new Map<number, { resolve: (key: Uint8Array) => void; reject: (e: Error) => void }>();
+const jobs = new Map<number, PendingJob>();
 let seq = 0;
 
-function failAll(message: string): void {
-    for (const job of jobs.values()) job.reject(new Error(message));
+function fallbackAll(): void {
+    const pending = [...jobs.values()];
     jobs.clear();
+    for (const job of pending) {
+        deriveKeyFromPinFast(job.pin, job.salt).then(job.resolve, job.reject);
+    }
+}
+
+export function terminateKdfWorker(): void {
+    if (worker && jobs.size === 0) {
+        try { worker.terminate(); } catch { /* already gone */ }
+        worker = undefined;
+    }
 }
 
 function getWorker(): Worker | null {
@@ -38,10 +55,10 @@ function getWorker(): Worker | null {
             if ('error' in e.data) job.reject(new Error(e.data.error));
             else job.resolve(e.data.key);
         };
-        w.onerror = (e) => {
-            failAll(e.message || 'KDF worker failed to load');
+        w.onerror = () => {
             try { w.terminate(); } catch { /* already gone */ }
             worker = null;
+            fallbackAll();
         };
         worker = w;
         return worker;
@@ -53,10 +70,10 @@ function getWorker(): Worker | null {
 
 export function deriveKeyFromPinAsync(pin: string, salt: Uint8Array): Promise<Uint8Array> {
     const w = getWorker();
-    if (!w) return Promise.resolve(deriveKeyFromPin(pin, salt));
+    if (!w) return deriveKeyFromPinFast(pin, salt);
     const id = ++seq;
     return new Promise((resolve, reject) => {
-        jobs.set(id, { resolve, reject });
+        jobs.set(id, { pin, salt, resolve, reject });
         w.postMessage({ id, pin, salt });
     });
 }

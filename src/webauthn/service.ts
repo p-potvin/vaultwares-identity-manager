@@ -11,7 +11,7 @@ import {
     isRpIdAllowed,
     defaultRpId,
     makeCredential,
-    selectCredential,
+    canonicalId,
     supportsRequestedAlgorithm,
     type StoredCredential,
 } from './authenticator';
@@ -21,6 +21,7 @@ import type {
     SerializedAssertionResponse,
     SerializedAttestationResponse,
     SerializedCreationOptions,
+    SerializedDescriptor,
     SerializedRequestOptions,
     WebAuthnErrorName,
 } from './types';
@@ -40,7 +41,10 @@ export interface PasskeyRecord {
 
 /** Everything the service needs from the vault, injected so it stays testable. */
 export interface VaultAccess {
-    listPasskeys: () => Promise<PasskeyRecord[]>;
+    /** Passkeys that could belong to this relying party, the one used last first. */
+    listPasskeys: (rpId: string) => Promise<PasskeyRecord[]>;
+    /** The same question of a locked vault, answered from the names kept in the clear. */
+    mayHavePasskey: (rpId: string, exact: boolean, origin?: string) => Promise<boolean>;
     createItem: (
         itemType: 'passkey',
         data: PasskeyItem,
@@ -61,9 +65,9 @@ function assertRpId(rpId: string, origin: string): void {
 
 function toStoredCredential(record: PasskeyRecord): StoredCredential {
     return {
-        credentialId: record.passkey.credentialId,
+        credentialId: canonicalId(record.passkey.credentialId),
         rpId: record.passkey.rpId,
-        userHandle: record.passkey.userHandle,
+        userHandle: canonicalId(record.passkey.userHandle ?? ''),
         userName: record.passkey.userName ?? '',
         privateKeyPkcs8: record.passkey.privateKey,
         publicKeySpki: record.passkey.publicKey ?? '',
@@ -77,23 +81,34 @@ function toStoredCredential(record: PasskeyRecord): StoredCredential {
  * they are excluded — offering them would produce a signature the relying party
  * rejects, with no way for the user to tell why.
  *
- * A credential saved for a parent domain (Proton exports often carry the
- * registrable domain, e.g. `example.com`) is usable on its subdomains, which is
- * what the RP ID policy permits for a page under that domain.
+ * A passkey belongs to its exact relying party, so one saved for
+ * `mail.example.com` is not offered on `example.com` or on a sibling. The one
+ * exception is a site naming the credential itself (`allowCredentials`): some
+ * exports recorded the parent or child domain, and the site knows its own IDs.
  */
-async function usableCredentials(vault: VaultAccess, rpId: string): Promise<PasskeyRecord[]> {
-    const all = await vault.listPasskeys();
-    return all.filter(record =>
-        !!record.passkey.privateKey
-        && record.passkey.createdByAuthenticator !== false
-        && rpIdMatchesCredential(rpId, record.passkey.rpId));
+async function usableCredentials(
+    vault: VaultAccess,
+    rpId: string,
+    origin: string,
+    allowed: SerializedDescriptor[] = [],
+): Promise<PasskeyRecord[]> {
+    const target = rpId.toLowerCase();
+    const allowedIds = new Set(allowed.map(descriptor => canonicalId(descriptor.id)));
+    return (await vault.listPasskeys(rpId)).filter(({ passkey }) => {
+        if (!passkey.privateKey || passkey.createdByAuthenticator === false) return false;
+        if (allowedIds.size > 0) {
+            return allowedIds.has(canonicalId(passkey.credentialId))
+                && isRelatedRpId(target, passkey.rpId)
+                && isRpIdAllowed(passkey.rpId, origin);
+        }
+        return passkey.rpId.toLowerCase() === target;
+    });
 }
 
-function rpIdMatchesCredential(rpId: string, credentialRpId: string): boolean {
-    const target = rpId.toLowerCase();
-    const stored = credentialRpId.toLowerCase();
-    if (target === stored) return true;
-    return target.endsWith(`.${stored}`) || stored.endsWith(`.${target}`);
+/** The same domain, or one directly above or below it. */
+export function isRelatedRpId(rpId: string, other: string): boolean {
+    const [a, b] = [rpId.toLowerCase(), other.toLowerCase()];
+    return a === b || a.endsWith(`.${b}`) || b.endsWith(`.${a}`);
 }
 
 /* ----------------------------------------------------------------- prepare */
@@ -101,6 +116,8 @@ function rpIdMatchesCredential(rpId: string, credentialRpId: string): boolean {
 export interface PrepareResult {
     enabled: boolean;
     locked: boolean;
+    /** False when the vault has nothing for this sign-in: the browser takes it, unasked. */
+    hasPasskey: boolean;
     summary: CeremonySummary;
     accounts: { credentialId: string; userName: string; userDisplayName: string }[];
 }
@@ -131,6 +148,7 @@ export async function prepareCeremony(
         return {
             enabled: passkeysEnabled,
             locked: !unlocked,
+            hasPasskey: false,
             summary: {
                 rpId,
                 rpName: creation.rp?.name || rpId,
@@ -144,17 +162,16 @@ export async function prepareCeremony(
 
     // A locked vault cannot decrypt items, so the account list is empty until
     // the user unlocks; the bridge re-prepares afterwards.
-    const records = unlocked ? await usableCredentials(vault, rpId) : [];
-    const request = options as SerializedRequestOptions;
-    const allowed = request.allowCredentials ?? [];
-    const allowedIds = new Set(allowed.map(c => c.id));
-    const matching = allowed.length
-        ? records.filter(r => allowedIds.has(r.passkey.credentialId))
-        : records;
+    const matching = unlocked
+        ? await usableCredentials(vault, rpId, origin, (options as SerializedRequestOptions).allowCredentials)
+        : [];
 
     return {
         enabled: passkeysEnabled,
         locked: !unlocked,
+        hasPasskey: unlocked
+            ? matching.length > 0
+            : await vault.mayHavePasskey(rpId, !(options as SerializedRequestOptions).allowCredentials?.length, origin),
         summary: {
             rpId,
             rpName: matching[0]?.passkey.rpName || rpId,
@@ -163,9 +180,9 @@ export async function prepareCeremony(
             credentialCount: matching.length,
         },
         accounts: matching.map(r => ({
-            credentialId: r.passkey.credentialId,
-            userName: r.passkey.userName ?? r.passkey.rpId,
-            userDisplayName: r.passkey.userDisplayName ?? r.passkey.userName ?? r.passkey.rpId,
+            credentialId: canonicalId(r.passkey.credentialId),
+            userName: r.passkey.userName || r.passkey.rpId,
+            userDisplayName: r.passkey.userDisplayName || r.passkey.userName || r.passkey.rpId,
         })),
     };
 }
@@ -176,6 +193,7 @@ export async function performCreate(
     origin: string,
     options: SerializedCreationOptions,
     vault: VaultAccess,
+    crossOrigin = false,
 ): Promise<SerializedAttestationResponse> {
     const rpId = options.rp?.id ?? defaultRpId(origin);
     assertRpId(rpId, origin);
@@ -193,18 +211,14 @@ export async function performCreate(
     // excludeCredentials exists so a site can stop a second credential being
     // registered for an account that already has one.
     const excluded = options.excludeCredentials ?? [];
-    if (excluded.length) {
-        const existing = await usableCredentials(vault, rpId);
-        const excludedIds = new Set(excluded.map(c => c.id));
-        if (existing.some(r => excludedIds.has(r.passkey.credentialId))) {
-            throw new WebAuthnError(
-                'InvalidStateError',
-                'A passkey for this account already exists in the vault.',
-            );
-        }
+    if (excluded.length > 0 && (await usableCredentials(vault, rpId, origin, excluded)).length > 0) {
+        throw new WebAuthnError(
+            'InvalidStateError',
+            'A passkey for this account already exists in the vault.',
+        );
     }
 
-    const created = await makeCredential(options, origin, true);
+    const created = await makeCredential(options, origin, true, crossOrigin);
 
     const passkey: PasskeyItem = {
         rpId: created.rpId,
@@ -232,7 +246,7 @@ export async function performCreate(
         rawId: created.credentialId,
         type: 'public-key',
         authenticatorAttachment: 'platform',
-        clientExtensionResults: {},
+        clientExtensionResults: options.credProps ? { credProps: { rk: true } } : {},
         response: {
             clientDataJSON: created.clientDataJSON,
             attestationObject: created.attestationObject,
@@ -251,6 +265,7 @@ export async function performGet(
     options: SerializedRequestOptions,
     vault: VaultAccess,
     chosenCredentialId: string | undefined,
+    crossOrigin = false,
 ): Promise<SerializedAssertionResponse> {
     const rpId = options.rpId ?? defaultRpId(origin);
     assertRpId(rpId, origin);
@@ -259,27 +274,16 @@ export async function performGet(
         throw new WebAuthnError('NotAllowedError', 'The vault is locked.');
     }
 
-    const records = await usableCredentials(vault, rpId);
-    if (records.length === 0) {
+    const records = await usableCredentials(vault, rpId, origin, options.allowCredentials);
+    const record = chosenCredentialId
+        ? records.find(r => canonicalId(r.passkey.credentialId) === canonicalId(chosenCredentialId))
+        : records[0];
+    if (!record) {
         throw new WebAuthnError('NotAllowedError', 'No passkey for this site is stored in the vault.');
     }
 
-    const chosen = chosenCredentialId
-        ? records.find(r => r.passkey.credentialId === chosenCredentialId)
-        : undefined;
-
-    const credential = chosen
-        ? toStoredCredential(chosen)
-        : selectCredential(options, records.map(toStoredCredential));
-
-    if (!credential) {
-        throw new WebAuthnError('NotAllowedError', 'No passkey matched this sign-in request.');
-    }
-
-    const assertion = await getAssertion(options, origin, credential, true);
-
-    const record = records.find(r => r.passkey.credentialId === credential.credentialId);
-    if (record) await vault.touchItem(record.itemId);
+    const assertion = await getAssertion(options, origin, toStoredCredential(record), true, crossOrigin);
+    await vault.touchItem(record.itemId);
 
     return {
         id: assertion.credentialId,

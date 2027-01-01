@@ -27,46 +27,67 @@ export async function getEncryptedItems(): Promise<EncryptedVaultItem[]> {
     return itemsCache;
 }
 
-export async function saveEncryptedItem(item: EncryptedVaultItem): Promise<void> {
-    const items = await getEncryptedItems();
-    const idx = items.findIndex(i => i.id === item.id);
-    const next = items.slice();
-    if (idx >= 0) {
-        next[idx] = item;
-    } else {
-        next.push(item);
-    }
-    await localStore.set({ [VAULT_ITEMS_KEY]: next });
-    itemsCache = next;
+/**
+ * Every change to the stored items goes through here, one at a time.
+ *
+ * Items live in one array, so a change is read, modify, write. Two of those
+ * overlapping — a save landing while sync merges, or two saves in a row — used
+ * to end with the second write erasing the first.
+ */
+let itemsLock: Promise<unknown> = Promise.resolve();
+
+export function mutateEncryptedItems(
+    change: (items: readonly EncryptedVaultItem[]) => EncryptedVaultItem[] | null,
+): Promise<void> {
+    const run = itemsLock.then(async () => {
+        const next = change(await getEncryptedItems());
+        if (!next) return;
+        await localStore.set({ [VAULT_ITEMS_KEY]: next });
+        itemsCache = next;
+    });
+    itemsLock = run.catch(() => undefined);
+    return run;
 }
 
-export async function deleteEncryptedItem(id: string): Promise<void> {
-    const items = await getEncryptedItems();
-    const filtered = items.filter(i => i.id !== id);
-    await localStore.set({ [VAULT_ITEMS_KEY]: filtered });
-    itemsCache = filtered;
+export function saveEncryptedItems(changed: EncryptedVaultItem[]): Promise<void> {
+    const byId = new Map(changed.map(item => [item.id, item]));
+    return mutateEncryptedItems(items => {
+        const next = items.map(item => {
+            const replacement = byId.get(item.id);
+            byId.delete(item.id);
+            return replacement ?? item;
+        });
+        return [...next, ...byId.values()];
+    });
+}
+
+export function saveEncryptedItem(item: EncryptedVaultItem): Promise<void> {
+    return saveEncryptedItems([item]);
+}
+
+export function deleteEncryptedItem(id: string): Promise<void> {
+    return mutateEncryptedItems(items => items.filter(i => i.id !== id));
 }
 
 export async function getSettings(): Promise<VaultSettings> {
     const result = await localStore.get(SETTINGS_KEY);
-    const stored = result[SETTINGS_KEY] as Partial<VaultSettings> | undefined;
+    const stored = result[SETTINGS_KEY] as (Partial<VaultSettings> & { migratedRetiredSyncUrl?: boolean }) | undefined;
     // Merged rather than returned as-is: a settings blob written by an older
     // version has no key for a newly added setting, and a missing boolean would
     // read as `false` and silently disable the feature it gates.
     const settings = { ...DEFAULT_SETTINGS, ...(stored ?? {}) };
 
-    // A stored value beats the default, which is right for a setting the user
-    // chose and wrong for one they never touched. Nothing listens on
-    // 127.0.0.1:9444 on a workstation, so an install carrying the old default
-    // would silently fail to sync and read as "vault-warden is down".
-    if (RETIRED_SYNC_URLS.includes(settings.syncServerUrl)) {
+    // Migrate the old loopback default once for pre-greencloud stored blobs,
+    // without clobbering a loopback URL that a self-hosted user saves later.
+    if (stored && !stored.migratedRetiredSyncUrl && RETIRED_SYNC_URLS.includes(settings.syncServerUrl)) {
         settings.syncServerUrl = DEFAULT_SETTINGS.syncServerUrl;
+        await localStore.set({ [SETTINGS_KEY]: { ...settings, migratedRetiredSyncUrl: true } });
     }
     return settings;
 }
 
 export async function saveSettings(settings: VaultSettings): Promise<void> {
-    await localStore.set({ [SETTINGS_KEY]: settings });
+    await localStore.set({ [SETTINGS_KEY]: { ...settings, migratedRetiredSyncUrl: true } });
 }
 
 export async function getSyncCursor(): Promise<string | null> {
@@ -78,7 +99,6 @@ export async function setSyncCursor(cursor: string): Promise<void> {
     await localStore.set({ [SYNC_CURSOR_KEY]: cursor });
 }
 
-export async function replaceAllEncryptedItems(items: EncryptedVaultItem[]): Promise<void> {
-    await localStore.set({ [VAULT_ITEMS_KEY]: items });
-    itemsCache = items;
+export function replaceAllEncryptedItems(items: EncryptedVaultItem[]): Promise<void> {
+    return mutateEncryptedItems(() => items);
 }

@@ -10,7 +10,7 @@
  * extension's own UI and this prompt waits for the unlock.
  */
 
-import { TOKENS, HOST_RESET, BASE_FONT_STYLE } from '../content/tokens';
+import { TOKENS, HOST_RESET, baseStyle, mark, mountSurface } from '../content/tokens';
 import { t } from '../i18n/strings';
 import type { CeremonySummary } from './types';
 
@@ -33,15 +33,16 @@ export interface ConsentRequest {
     /** Ceremony deadline in ms; the prompt self-cancels when it passes. */
     timeoutMs: number;
     onUnlockRequested: () => void;
-    /** Resolves true once the vault reports unlocked. */
-    waitForUnlock: () => Promise<boolean>;
+    /** Resolves with what the vault holds once it is unlocked, or null if it was not. */
+    waitForUnlock: () => Promise<{ summary: CeremonySummary; accounts: ConsentAccount[] } | null>;
 }
 
 const HOST_ID = 'vw-passkey-consent';
+let activeConsent: (() => void) | null = null;
 
 function styleSheet(): string {
     return `
-        ${BASE_FONT_STYLE}
+        ${baseStyle()}
         /*
          * Anchored top-right rather than centred. A centred modal covers the
          * part of the page the user is trying to read — often the very sign-in
@@ -60,12 +61,12 @@ function styleSheet(): string {
         .card {
             width: 100%;
             max-width: 380px;
-            background: ${TOKENS.consoleSurface};
-            border: 1px solid ${TOKENS.consoleBorderSubtle};
+            background: ${TOKENS.panel};
+            border: 1px solid ${TOKENS.line};
             border-radius: ${TOKENS.radiusLg};
-            box-shadow: ${TOKENS.shadowOverlay};
+            box-shadow: ${TOKENS.shadow};
             padding: 20px;
-            color: ${TOKENS.consoleTextStrong};
+            color: ${TOKENS.ink};
         }
         /* Narrow viewports have no room at the side; centre horizontally. */
         @media (max-width: 520px) {
@@ -77,22 +78,14 @@ function styleSheet(): string {
             gap: 8px;
             font-size: 11px;
             font-weight: 600;
-            letter-spacing: 0.5px;
-            text-transform: uppercase;
-            color: ${TOKENS.gold};
+            color: ${TOKENS.accent};
             margin-bottom: 12px;
-        }
-        .brand .dot {
-            width: 8px;
-            height: 8px;
-            border-radius: 50%;
-            background: ${TOKENS.gold};
         }
         h1 { font-size: 17px; font-weight: 600; line-height: 1.3; margin-bottom: 6px; }
         p.body {
             font-size: 13px;
             line-height: 1.5;
-            color: ${TOKENS.consoleTextSecondary};
+            color: ${TOKENS.dim};
             margin-bottom: 14px;
         }
         .rp {
@@ -100,8 +93,8 @@ function styleSheet(): string {
             font-family: ${TOKENS.fontMono};
             font-size: 12px;
             color: ${TOKENS.violet};
-            background: ${TOKENS.consoleBg};
-            border: 1px solid ${TOKENS.consoleBorderSubtle};
+            background: ${TOKENS.surface};
+            border: 1px solid ${TOKENS.line};
             border-radius: ${TOKENS.radiusSm};
             padding: 8px 10px;
             margin-bottom: 14px;
@@ -109,11 +102,9 @@ function styleSheet(): string {
         }
         .accounts { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
         .account-label {
-            font-size: 10px;
+            font-size: 12px;
             font-weight: 600;
-            letter-spacing: 0.5px;
-            text-transform: uppercase;
-            color: ${TOKENS.consoleTextMuted};
+            color: ${TOKENS.dim};
         }
         /*
          * On a sign-in the account row IS the action — picking the passkey and
@@ -128,20 +119,20 @@ function styleSheet(): string {
             text-align: left;
             padding: 12px;
             border-radius: ${TOKENS.radiusMd};
-            border: 1px solid ${TOKENS.gold}66;
-            background: ${TOKENS.consoleRaised};
+            border: 1px solid ${TOKENS.accent};
+            background: ${TOKENS.surface};
             transition: background 0.12s, border-color 0.12s;
         }
         .account:hover, .account[aria-selected="true"] {
-            background: ${TOKENS.consoleElevated};
-            border-color: ${TOKENS.gold};
+            background: ${TOKENS.raised};
+            border-color: ${TOKENS.accent};
         }
         .account .avatar {
             width: 34px; height: 34px; flex-shrink: 0;
             border-radius: 8px;
-            background: ${TOKENS.consoleActive};
+            background: ${TOKENS.raised};
             display: flex; align-items: center; justify-content: center;
-            font-size: 14px; font-weight: 700; color: ${TOKENS.gold};
+            font-size: 14px; font-weight: 700; color: ${TOKENS.accent};
         }
         .account .who {
             min-width: 0;
@@ -155,29 +146,29 @@ function styleSheet(): string {
             white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
         }
         .account .sub {
-            font-size: 12px; line-height: 1.2; color: ${TOKENS.consoleTextSecondary};
+            font-size: 12px; line-height: 1.2; color: ${TOKENS.dim};
             white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
         }
         .account .go {
             margin-left: auto;
             flex-shrink: 0;
-            color: ${TOKENS.gold};
+            color: ${TOKENS.accent};
             font-size: 16px;
         }
         /* Read-only account display shown during registration. */
         .account.static {
-            border-color: ${TOKENS.consoleBorderSubtle};
+            border-color: ${TOKENS.line};
             cursor: default;
         }
         .account.static:hover {
-            background: ${TOKENS.consoleRaised};
-            border-color: ${TOKENS.consoleBorderSubtle};
+            background: ${TOKENS.surface};
+            border-color: ${TOKENS.line};
         }
         .empty {
             font-size: 12px;
-            color: ${TOKENS.signalAlert};
+            color: ${TOKENS.alert};
             padding: 10px;
-            border: 1px solid ${TOKENS.consoleBorderSubtle};
+            border: 1px solid ${TOKENS.line};
             border-radius: ${TOKENS.radiusSm};
             margin-bottom: 14px;
         }
@@ -186,8 +177,8 @@ function styleSheet(): string {
             width: 100%;
             padding: 11px 14px;
             border-radius: ${TOKENS.radiusMd};
-            background: ${TOKENS.gold};
-            color: ${TOKENS.consoleBg};
+            background: ${TOKENS.accentFill};
+            color: ${TOKENS.onAccent};
             font-size: 14px;
             font-weight: 600;
         }
@@ -196,14 +187,14 @@ function styleSheet(): string {
             width: 100%;
             padding: 9px 14px;
             border-radius: ${TOKENS.radiusMd};
-            border: 1px solid ${TOKENS.consoleBorderSubtle};
-            color: ${TOKENS.consoleTextSecondary};
+            border: 1px solid ${TOKENS.line};
+            color: ${TOKENS.dim};
             font-size: 13px;
         }
-        .secondary:hover { background: ${TOKENS.consoleRaised}; color: ${TOKENS.consoleTextStrong}; }
+        .secondary:hover { background: ${TOKENS.surface}; color: ${TOKENS.ink}; }
         .waiting {
             font-size: 12px;
-            color: ${TOKENS.consoleTextMuted};
+            color: ${TOKENS.dim};
             text-align: center;
             padding-top: 4px;
         }
@@ -220,7 +211,7 @@ function initials(value: string): string {
  * Escape, on backdrop click, and when the ceremony timeout elapses.
  */
 export function requestConsent(request: ConsentRequest): Promise<ConsentDecision> {
-    document.getElementById(HOST_ID)?.remove();
+    activeConsent?.();
 
     const host = document.createElement('div');
     host.id = HOST_ID;
@@ -246,6 +237,7 @@ export function requestConsent(request: ConsentRequest): Promise<ConsentDecision
 
         const cleanup = () => {
             clearTimeout(timeoutHandle);
+            activeConsent = null;
             document.removeEventListener('keydown', onKeyDown, true);
             host.remove();
         };
@@ -276,9 +268,7 @@ export function requestConsent(request: ConsentRequest): Promise<ConsentDecision
 
             const brand = document.createElement('div');
             brand.className = 'brand';
-            const dot = document.createElement('span');
-            dot.className = 'dot';
-            brand.append(dot, document.createTextNode('VaultWares'));
+            brand.append(mark(20), document.createTextNode('VaultWares'));
             card.appendChild(brand);
 
             const title = document.createElement('h1');
@@ -311,9 +301,16 @@ export function requestConsent(request: ConsentRequest): Promise<ConsentDecision
                 unlockBtn.addEventListener('click', () => {
                     request.onUnlockRequested();
                     render(true, true);
-                    void request.waitForUnlock().then(unlocked => {
+                    void request.waitForUnlock().then(vault => {
                         if (settled) return;
-                        if (unlocked) render(false, false);
+                        if (!vault) { settle({ action: 'cancel' }); return; }
+                        request.summary = vault.summary;
+                        request.accounts = vault.accounts;
+                        selectedCredentialId = vault.accounts[0]?.credentialId;
+                        // Locked, only the site was known. Nothing usable: the
+                        // browser's turn.
+                        if (request.kind === 'get' && vault.accounts.length === 0) settle({ action: 'fallback' });
+                        else render(false, false);
                     });
                 });
 
@@ -322,9 +319,14 @@ export function requestConsent(request: ConsentRequest): Promise<ConsentDecision
                 cancelBtn.textContent = t('passkeyCancel');
                 cancelBtn.addEventListener('click', () => settle({ action: 'cancel' }));
 
+                const browserBtn = document.createElement('button');
+                browserBtn.className = 'secondary';
+                browserBtn.textContent = t('passkeyUseBrowser');
+                browserBtn.addEventListener('click', () => settle({ action: 'fallback' }));
+
                 const actions = document.createElement('div');
                 actions.className = 'actions';
-                actions.append(unlockBtn, cancelBtn);
+                actions.append(unlockBtn, browserBtn, cancelBtn);
                 card.appendChild(actions);
 
                 if (waiting) {
@@ -388,7 +390,8 @@ export function requestConsent(request: ConsentRequest): Promise<ConsentDecision
                         go.textContent = '→';
 
                         button.append(avatar, who, go);
-                        button.addEventListener('click', () => {
+                        button.addEventListener('click', event => {
+                            if (!event.isTrusted || performance.now() < armedAt) return;
                             selectedCredentialId = account.credentialId;
                             settle({ action: 'approve', credentialId: account.credentialId });
                         });
@@ -447,8 +450,10 @@ export function requestConsent(request: ConsentRequest): Promise<ConsentDecision
                     ? t('passkeyApproveCreate')
                     : t('passkeyApproveGet');
                 approve.disabled = request.kind === 'get' && !hasAccounts;
-                approve.addEventListener('click', () =>
-                    settle({ action: 'approve', credentialId: selectedCredentialId }));
+                approve.addEventListener('click', event => {
+                    if (!event.isTrusted || performance.now() < armedAt) return;
+                    settle({ action: 'approve', credentialId: selectedCredentialId });
+                });
                 actions.appendChild(approve);
             }
 
@@ -465,15 +470,20 @@ export function requestConsent(request: ConsentRequest): Promise<ConsentDecision
             actions.append(fallback, cancel);
             card.appendChild(actions);
 
+            armedAt = performance.now() + 400;
             const firstAccount = card.querySelector<HTMLElement>('.account');
             (approve && !approve.disabled ? approve : firstAccount ?? fallback).focus();
         };
 
+        let armedAt = performance.now() + 400;
+        activeConsent = () => settle({ action: 'cancel' });
+        // On the page before it is drawn: a button that is not cannot take the focus.
+        mountSurface(host);
         render(request.locked, false);
-        document.documentElement.appendChild(host);
     });
 }
 
+/** Takes the prompt down when the page gives up waiting. */
 export function dismissConsent(): void {
-    document.getElementById(HOST_ID)?.remove();
+    activeConsent?.();
 }

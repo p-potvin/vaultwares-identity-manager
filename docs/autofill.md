@@ -35,9 +35,12 @@ next render.
   first; the rest follow by favourite, then recency. Identities are not
   domain-scoped — a persona is meant to be reusable — so they are offered
   broadly rather than only where they were first used.
-- **Passkeys** appear as a notice only. A ceremony can only be started by the
-  site calling `navigator.credentials.get()`, so a clickable entry would promise
-  a sign-in the menu cannot perform. Conditional mediation would fix this.
+- **Passkeys**, first in the list, when the site asks for them in its sign-in
+  field (conditional mediation). Without that request a row would promise a
+  sign-in the menu cannot perform. See `docs/passkeys.md`.
+
+A login saved for a subdomain is offered there and below. One saved for the main
+domain is offered on every subdomain, after that subdomain's own.
 
 The menu renders in a closed shadow root so page CSS cannot break it and page
 scripts cannot read the labels. Arrow keys move, Enter picks, Escape dismisses.
@@ -68,11 +71,40 @@ Known remaining hole: if the tab is closed outright before answering, the prompt
 is gone — the pending save is deliberately discarded with the tab rather than
 resurfacing somewhere the user has no context for it.
 
+The page only gets the title, username and site of a pending save. The password
+stays in the background and never comes back to a page. A sign-in split over two
+pages is saved whole: the identifier typed first is noted for that tab for two
+minutes.
+
+## 2FA pages
+
+A page asking for a code (one box, or four to eight one-digit boxes) shows the
+current code of the matching login with a button to fill it. After a login is
+filled, its code is copied so it can be pasted on the next page (a setting).
+
+## Staying out of the way
+
+- One button, inside the field that is focused or hovered, opens the menu.
+- Typing, leaving the field or having nothing to offer closes the menu, so it
+  never sits on the next field or the button that signs in.
+- Nothing reopens after a fill, and an answer that arrives after the person has
+  started typing is dropped.
+- "Never for this website" silences saving, filling and suggestions there.
+
+## Who may ask the background for what
+
+Vault-wide messages are answered only when they come from the extension's own
+pages. A script in a web page gets what matches the address the browser reports
+for its tab, whatever address it asks about.
+
 ## Settings
 
 - `autoDetectEnabled` — turn detection off entirely.
 - `autoFillEnabled` — keep detection but stop offering the menu on focus.
 - `savePromptEnabled` — stop offering to save submitted logins.
+- `fieldIconEnabled` — the button inside fields.
+- `autoCopyTotp` — copy the 2FA code after a login is filled.
+- `excludedSites` — sites left alone.
 
 ## Verification
 

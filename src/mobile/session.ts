@@ -110,21 +110,33 @@ export async function openVault(
     );
     const sigPublicKey = fromBase64(keychain.sigPublicKey);
 
-    const pulled = await pullChanges(null);
-
     const items: VaultItem[] = [];
     const unreadable: { id: string; reason: string }[] = [];
-    for (const encrypted of pulled.items ?? []) {
-        if (encrypted.deletedAt) continue;
-        // Personas sync through the same channel now; the read-only vault has
-        // no surface for them yet, so they are skipped rather than rendered
-        // as an item type the list does not understand.
-        if (encrypted.envelope?.itemType === 'identity') continue;
-        try {
-            items.push(openEnvelope(encrypted, kemSecretKey, sigPublicKey));
-        } catch (e) {
-            unreadable.push({ id: encrypted.id, reason: (e as Error).message });
+    try {
+        const allEncrypted = [];
+        let cursor: string | null = null;
+        for (;;) {
+            const page = await pullChanges(cursor);
+            allEncrypted.push(...(page.items ?? []));
+            if (!page.hasMore || !page.cursor || page.cursor === cursor) break;
+            cursor = page.cursor;
         }
+
+        for (const encrypted of allEncrypted) {
+            if (encrypted.deletedAt) continue;
+            // Personas sync through the same channel now; the read-only vault has
+            // no surface for them yet, so they are skipped rather than rendered
+            // as an item type the list does not understand.
+            if (encrypted.envelope?.itemType === 'identity') continue;
+            if (encrypted.envelope?.metadata?.trashedAt) continue;
+            try {
+                items.push(openEnvelope(encrypted, kemSecretKey, sigPublicKey));
+            } catch (e) {
+                unreadable.push({ id: encrypted.id, reason: (e as Error).message });
+            }
+        }
+    } finally {
+        kemSecretKey.fill(0);
     }
 
     items.sort((a, b) => a.metadata.label.localeCompare(b.metadata.label));

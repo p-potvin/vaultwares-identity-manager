@@ -1,329 +1,116 @@
 /**
- * Slide-in TOTP / 2FA prompt attached to the right side of the screen.
- * Accurately mimics Proton Pass 2FA behavior:
- * - Slides in from the right edge with smooth transition
- * - Displays live ticking 6-digit TOTP code, seconds countdown and progress bar
- * - Single-click "Fill this field" fills the code into target 2FA input(s) and copies to clipboard
- * - Also provides a copy code action and dismiss button
+ * The 2FA code for the page being signed in to, ready to fill or copy, and the
+ * short notice that a code was put on the clipboard.
  */
 
-import { TOKENS, HOST_RESET, BASE_FONT_STYLE } from './tokens';
-import { generateTotpCode, getTotpRemainingSeconds } from '../utils/totp';
+import { CARD_STYLE, TOKENS, el, mark, onPress, openSurface, mountSurface } from './tokens';
+import { generateTotpCode, getTotpRemainingSeconds, type TotpParams } from '../utils/totp';
 import { t } from '../i18n/strings';
 
-const HOST_ID = 'vw-totp-slide-prompt';
+const HOST_ID = 'vw-totp-prompt';
+const NOTICE_ID = 'vw-notice';
 
 export interface TotpPromptOptions {
     accountLabel: string;
-    secret: string;
-    digits?: number;
-    period?: number;
-    algorithm?: 'SHA1' | 'SHA256' | 'SHA512';
+    totp: TotpParams;
     onFill: (code: string) => void;
     onDismiss?: () => void;
 }
 
-let activePrompt: {
-    dispose: () => void;
-} | null = null;
+let timer: ReturnType<typeof setInterval> | undefined;
 
-function styleSheet(): string {
-    return `
-        ${BASE_FONT_STYLE}
-        .container {
-            position: fixed;
-            top: 24px;
-            right: 24px;
-            width: 320px;
-            z-index: 2147483647;
-            background: ${TOKENS.consoleSurface};
-            border: 1px solid ${TOKENS.consoleBorderSubtle};
-            border-radius: ${TOKENS.radiusLg};
-            box-shadow: ${TOKENS.shadowOverlay};
-            color: ${TOKENS.consoleTextStrong};
-            overflow: hidden;
-            animation: vwSlideIn 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-            user-select: none;
-            box-sizing: border-box;
-        }
-        @keyframes vwSlideIn {
-            from {
-                opacity: 0;
-                transform: translateX(40px);
-            }
-            to {
-                opacity: 1;
-                transform: translateX(0);
-            }
-        }
-        .header {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            padding: 10px 14px;
-            background: ${TOKENS.consoleRaised};
-            border-bottom: 1px solid ${TOKENS.consoleBorderSubtle};
-        }
-        .brand {
-            display: flex;
-            align-items: center;
-            gap: 6px;
-            font-size: 11px;
-            font-weight: 700;
-            letter-spacing: 0.5px;
-            text-transform: uppercase;
-            color: ${TOKENS.gold};
-        }
-        .brand .dot {
-            width: 6px;
-            height: 6px;
-            border-radius: 50%;
-            background: ${TOKENS.gold};
-        }
-        .close-btn {
-            background: none;
-            border: none;
-            color: ${TOKENS.consoleTextMuted};
-            cursor: pointer;
-            padding: 2px 6px;
-            font-size: 14px;
-            line-height: 1;
-            border-radius: 4px;
-        }
-        .close-btn:hover {
-            color: ${TOKENS.consoleTextStrong};
-            background: ${TOKENS.consoleElevated};
-        }
-        .content {
-            padding: 14px;
-            text-align: center;
-        }
-        .title {
-            font-size: 11px;
-            font-weight: 600;
-            text-transform: uppercase;
-            letter-spacing: 0.5px;
-            color: ${TOKENS.consoleTextSecondary};
-            margin-bottom: 3px;
-        }
-        .account {
-            font-size: 12px;
-            font-weight: 600;
-            color: ${TOKENS.consoleTextStrong};
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            margin-bottom: 10px;
-        }
-        .code-box {
-            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-            font-size: 24px;
-            font-weight: 800;
-            letter-spacing: 0.18em;
-            color: ${TOKENS.gold};
-            background: ${TOKENS.consoleBg};
-            border: 1px solid ${TOKENS.consoleBorderSubtle};
-            padding: 9px 12px;
-            border-radius: ${TOKENS.radiusMd};
-            margin-bottom: 10px;
-            cursor: pointer;
-            transition: all 0.15s ease;
-        }
-        .code-box:hover {
-            border-color: ${TOKENS.gold}88;
-            background: ${TOKENS.consoleRaised};
-        }
-        .meta-row {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            font-size: 11px;
-            color: ${TOKENS.consoleTextSecondary};
-            margin-bottom: 8px;
-        }
-        .timer-badge {
-            font-weight: 600;
-            color: ${TOKENS.consoleTextMuted};
-        }
-        .timer-badge.urgent {
-            color: #ef4444;
-        }
-        .progress-bar {
-            height: 4px;
-            background: ${TOKENS.consoleBg};
-            border-radius: 2px;
-            overflow: hidden;
-            margin-bottom: 12px;
-        }
-        .progress-fill {
-            height: 100%;
-            background: ${TOKENS.gold};
-            transition: width 1s linear, background-color 0.3s;
-        }
-        .progress-fill.urgent {
-            background: #ef4444;
-        }
-        .fill-btn {
-            width: 100%;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            gap: 6px;
-            padding: 9px 14px;
-            border-radius: ${TOKENS.radiusMd};
-            background: ${TOKENS.gold};
-            color: ${TOKENS.consoleBg};
-            border: none;
-            font-size: 13px;
-            font-weight: 600;
-            cursor: pointer;
-            transition: opacity 0.15s ease;
-        }
-        .fill-btn:hover {
-            opacity: 0.9;
-        }
-    `;
-}
-
-export function dismissTotpSlidePrompt(): void {
-    if (activePrompt) {
-        activePrompt.dispose();
-        activePrompt = null;
+const CSS = `
+    ${CARD_STYLE}
+    .title small { display: block; font-size: 12px; font-weight: 400; color: ${TOKENS.dim}; }
+    .code {
+        display: flex; align-items: center; justify-content: center; gap: 12px; width: 100%;
+        padding: 12px; border-radius: ${TOKENS.radiusMd}; background: ${TOKENS.surface}; border: 1px solid ${TOKENS.line};
+        font-family: ${TOKENS.fontMono}; font-size: 26px; letter-spacing: 2px; color: ${TOKENS.ink};
     }
+    .code:hover { background: ${TOKENS.raised}; }
+    .bar { height: 3px; margin: 10px 4px 14px; border-radius: 2px; background: ${TOKENS.raised}; overflow: hidden; }
+    .bar i { display: block; height: 100%; background: ${TOKENS.online}; transition: width 1s linear; }
+    .bar i.soon { background: ${TOKENS.alert}; }
+    .actions { display: flex; gap: 8px; }
+    .actions > * { flex: 1; }
+`;
+
+export const spaced = (code: string): string => (code.length === 6 ? `${code.slice(0, 3)} ${code.slice(3)}` : code);
+
+export function dismissTotpPrompt(): void {
+    clearInterval(timer);
     document.getElementById(HOST_ID)?.remove();
 }
 
-export function showTotpSlidePrompt(options: TotpPromptOptions): void {
-    dismissTotpSlidePrompt();
+export function isTotpPromptOpen(): boolean {
+    return !!document.getElementById(HOST_ID);
+}
 
-    const host = document.createElement('div');
-    host.id = HOST_ID;
-    host.setAttribute('style', `${HOST_RESET} position: fixed; top: 0; right: 0; z-index: 2147483647; pointer-events: auto;`);
-    const root = host.attachShadow({ mode: 'closed' });
+export function showTotpPrompt({ accountLabel, totp, onFill, onDismiss }: TotpPromptOptions): void {
+    dismissTotpPrompt();
+    const { host, root } = openSurface(HOST_ID, CSS);
 
-    const style = document.createElement('style');
-    style.textContent = styleSheet();
-    root.appendChild(style);
+    const card = el('div', 'card');
+    card.setAttribute('role', 'dialog');
+    card.setAttribute('aria-label', t('fieldTotpCode'));
 
-    const container = document.createElement('div');
-    container.className = 'container';
+    const title = el('div', 'title', t('fieldTotpCode'));
+    title.appendChild(el('small', '', accountLabel));
+    const close = el('button', 'close', '×');
+    close.setAttribute('aria-label', t('savePromptDismiss'));
+    const head = el('div', 'head');
+    head.append(mark(24), title, close);
 
-    // Header
-    const header = document.createElement('div');
-    header.className = 'header';
-    const brand = document.createElement('div');
-    brand.className = 'brand';
-    const dot = document.createElement('span');
-    dot.className = 'dot';
-    brand.append(dot, document.createTextNode('VaultWares 2FA'));
+    const code = el('button', 'code');
+    code.title = t('codeCopy');
+    const bar = el('div', 'bar');
+    const left = el('i');
+    bar.appendChild(left);
 
-    const closeBtn = document.createElement('button');
-    closeBtn.className = 'close-btn';
-    closeBtn.textContent = '✕';
-    closeBtn.title = 'Close';
-    closeBtn.addEventListener('click', () => {
-        dismissTotpSlidePrompt();
-        options.onDismiss?.();
-    });
+    const fill = el('button', 'primary', t('codeFill'));
+    const copy = el('button', 'secondary', t('codeCopy'));
+    const actions = el('div', 'actions');
+    actions.append(copy, fill);
+    card.append(head, code, bar, actions);
+    root.appendChild(card);
 
-    header.append(brand, closeBtn);
-    container.appendChild(header);
-
-    // Body
-    const content = document.createElement('div');
-    content.className = 'content';
-
-    const title = document.createElement('div');
-    title.className = 'title';
-    title.textContent = 'Verification Code';
-
-    const account = document.createElement('div');
-    account.className = 'account';
-    account.textContent = options.accountLabel;
-
-    const codeBox = document.createElement('div');
-    codeBox.className = 'code-box';
-    codeBox.title = 'Click to copy';
-
-    const metaRow = document.createElement('div');
-    metaRow.className = 'meta-row';
-    const metaLabel = document.createElement('span');
-    metaLabel.textContent = 'One-Time Password';
-    const timerBadge = document.createElement('span');
-    timerBadge.className = 'timer-badge';
-
-    metaRow.append(metaLabel, timerBadge);
-
-    const progressBar = document.createElement('div');
-    progressBar.className = 'progress-bar';
-    const progressFill = document.createElement('div');
-    progressFill.className = 'progress-fill';
-    progressBar.appendChild(progressFill);
-
-    const fillBtn = document.createElement('button');
-    fillBtn.className = 'fill-btn';
-    fillBtn.textContent = 'Fill this field';
-
-    content.append(title, account, codeBox, metaRow, progressBar, fillBtn);
-    container.appendChild(content);
-    root.appendChild(container);
-    document.documentElement.appendChild(host);
-
-    const period = options.period || 30;
-    const digits = options.digits || 6;
-    const algorithm = options.algorithm || 'SHA1';
-
-    let currentCode = '';
-
-    const update = () => {
-        const raw = generateTotpCode(options.secret, { digits, period, algorithm });
-        currentCode = raw;
-        // Format with space in middle if 6 digits (e.g. 123 456)
-        codeBox.textContent = raw.length === 6 ? `${raw.slice(0, 3)} ${raw.slice(3)}` : raw;
-
-        const remaining = getTotpRemainingSeconds(period);
-        timerBadge.textContent = `${remaining}s`;
-
-        const percent = (remaining / period) * 100;
-        progressFill.style.width = `${percent}%`;
-
-        if (remaining <= 5) {
-            timerBadge.classList.add('urgent');
-            progressFill.classList.add('urgent');
-        } else {
-            timerBadge.classList.remove('urgent');
-            progressFill.classList.remove('urgent');
-        }
+    // Worked out at the moment of use, so a code about to expire is never the one filled.
+    const current = () => generateTotpCode(totp.secret, totp);
+    const draw = () => {
+        const seconds = getTotpRemainingSeconds(totp.period);
+        code.textContent = spaced(current());
+        left.style.width = `${(seconds / totp.period) * 100}%`;
+        left.className = seconds <= 5 ? 'soon' : '';
     };
+    draw();
+    mountSurface(host);
+    timer = setInterval(draw, 1000);
 
-    update();
-    const timer = setInterval(update, 1000);
+    onPress(close, () => { dismissTotpPrompt(); onDismiss?.(); });
+    onPress(fill, () => { const value = current(); dismissTotpPrompt(); onFill(value); });
+    const copyCode = () => void copyWithNotice(current(), t('codeCopied'));
+    onPress(copy, copyCode);
+    onPress(code, copyCode);
+}
 
-    const copyCode = async () => {
-        try {
-            await navigator.clipboard.writeText(currentCode);
-            const original = codeBox.textContent;
-            codeBox.textContent = '✓ Copied!';
-            setTimeout(() => {
-                if (codeBox) codeBox.textContent = currentCode.length === 6 ? `${currentCode.slice(0, 3)} ${currentCode.slice(3)}` : currentCode;
-            }, 1000);
-        } catch {}
-    };
-
-    codeBox.addEventListener('click', copyCode);
-
-    fillBtn.addEventListener('click', () => {
-        dismissTotpSlidePrompt();
-        options.onFill(currentCode);
-        try {
-            navigator.clipboard.writeText(currentCode);
-        } catch {}
-    });
-
-    activePrompt = {
-        dispose: () => {
-            clearInterval(timer);
-            host.remove();
-        },
-    };
+/** Copies, then says so in the corner. Silent when the page does not allow copying. */
+export async function copyWithNotice(value: string, message: string): Promise<void> {
+    try {
+        // Absent on pages served without https.
+        await navigator.clipboard.writeText(value);
+    } catch {
+        return;
+    }
+    const { host, root } = openSurface(NOTICE_ID, `
+        .notice {
+            position: fixed; right: 16px; bottom: 16px; display: flex; align-items: center; gap: 8px;
+            padding: 10px 16px; border-radius: 999px; font-size: 13px;
+            background: ${TOKENS.panel}; color: ${TOKENS.ink}; border: 1px solid ${TOKENS.line}; box-shadow: ${TOKENS.shadow};
+        }`);
+    const notice = el('div', 'notice');
+    notice.setAttribute('role', 'status');
+    notice.append(mark(18), el('span', '', message));
+    root.appendChild(notice);
+    mountSurface(host);
+    setTimeout(() => host.remove(), 2500);
 }

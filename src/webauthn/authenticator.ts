@@ -18,6 +18,7 @@ import {
     type CborKey,
     type CborValue,
 } from './encoding';
+import { getRegistrableDomain } from '../utils/domain';
 import type { SerializedCreationOptions, SerializedRequestOptions } from './types';
 
 /**
@@ -95,7 +96,18 @@ export function isRpIdAllowed(rpId: string, origin: string): boolean {
     }
     const target = rpId.toLowerCase();
     if (host === target) return true;
-    return host.endsWith(`.${target}`);
+    // A suffix shared by strangers (`ca`, `co.uk`, `github.io`) is nobody's
+    // site: a passkey for it would answer to every site under it.
+    return host.endsWith(`.${target}`) && getRegistrableDomain(target) === getRegistrableDomain(host);
+}
+
+/** One spelling per credential ID: exports carry plain base64, sites ask in base64url. */
+export function canonicalId(id: string): string {
+    try {
+        return bytesToBase64url(base64urlToBytes(id));
+    } catch {
+        return id;
+    }
 }
 
 export function defaultRpId(origin: string): string {
@@ -109,14 +121,14 @@ async function sha256(data: Uint8Array): Promise<Uint8Array> {
     return new Uint8Array(digest);
 }
 
-function buildClientDataJSON(type: 'webauthn.create' | 'webauthn.get', challenge: string, origin: string): Uint8Array {
+function buildClientDataJSON(type: 'webauthn.create' | 'webauthn.get', challenge: string, origin: string, crossOrigin: boolean): Uint8Array {
     // Key order is not significant to verifiers (they parse the JSON), but
     // matching the browser's own ordering keeps captured traces comparable.
     const clientData = {
         type,
         challenge,
         origin,
-        crossOrigin: false,
+        crossOrigin,
     };
     return new TextEncoder().encode(JSON.stringify(clientData));
 }
@@ -187,6 +199,7 @@ export async function makeCredential(
     options: SerializedCreationOptions,
     origin: string,
     userVerified: boolean,
+    crossOrigin = false,
 ): Promise<MakeCredentialResult> {
     const rpId = options.rp.id ?? defaultRpId(origin);
     const credentialId = crypto.getRandomValues(new Uint8Array(32));
@@ -203,7 +216,7 @@ export async function makeCredential(
     if (userVerified) flags |= FLAG_USER_VERIFIED;
 
     const authData = await buildAuthenticatorData(rpId, flags, attestedCredentialData);
-    const clientDataJSON = buildClientDataJSON('webauthn.create', options.challenge, origin);
+    const clientDataJSON = buildClientDataJSON('webauthn.create', options.challenge, origin, crossOrigin);
 
     const attestationObject = cborEncode(new Map<CborKey, CborValue>([
         ['fmt', 'none'],
@@ -233,6 +246,7 @@ export async function getAssertion(
     origin: string,
     credential: StoredCredential,
     userVerified: boolean,
+    crossOrigin = false,
 ): Promise<GetAssertionResult> {
     const rpId = options.rpId ?? defaultRpId(origin);
 
@@ -240,7 +254,7 @@ export async function getAssertion(
     if (userVerified) flags |= FLAG_USER_VERIFIED;
 
     const authData = await buildAuthenticatorData(rpId, flags);
-    const clientDataJSON = buildClientDataJSON('webauthn.get', options.challenge, origin);
+    const clientDataJSON = buildClientDataJSON('webauthn.get', options.challenge, origin, crossOrigin);
     const clientDataHash = await sha256(clientDataJSON);
 
     const signingKey = await importSigningKey(credential.privateKeyPkcs8);
@@ -256,29 +270,4 @@ export async function getAssertion(
         signature: bytesToBase64url(signature),
         userHandle: credential.userHandle,
     };
-}
-
-/**
- * Picks the credential to assert with. `allowCredentials` narrows to a specific
- * set; an empty list is a discoverable-credential request, so any credential
- * for the rpId qualifies.
- *
- * Credential IDs are compared as decoded bytes: Proton-exported passkeys store
- * them as standard base64 while descriptors arrive base64url, and the two
- * encodings of the same ID must match.
- */
-export function selectCredential(
-    options: SerializedRequestOptions,
-    available: StoredCredential[],
-): StoredCredential | null {
-    const allowed = options.allowCredentials ?? [];
-    if (allowed.length === 0) return available[0] ?? null;
-
-    const allowedBytes = allowed.map(c => base64urlToBytes(c.id));
-    const sameId = (candidate: StoredCredential): boolean => {
-        const candidateBytes = base64urlToBytes(candidate.credentialId);
-        return allowedBytes.some(bytes =>
-            bytes.length === candidateBytes.length && bytes.every((b, i) => b === candidateBytes[i]));
-    };
-    return available.find(sameId) ?? null;
 }

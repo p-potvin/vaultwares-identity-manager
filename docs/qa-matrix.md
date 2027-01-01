@@ -15,10 +15,13 @@ Native iOS and Android are not planned — see `ROADMAP.md` Phase 3.
 ## Automated gates (every change)
 
 - `npm run typecheck` — clean
-- `npm run test:domain` — domain matching, 16/16
-- `npm run test:import` — import/export parsers incl. Proton ZIP + passkey recovery, 40/40
+- `npm run test:domain` — domain matching, 24/24
+- `npm run test:import` — import/export parsers incl. Proton ZIP + passkey recovery, 47/47
 - `npm run test:portability` — account key + enrollment round-trips, 36/36
 - `npm run test:webauthn` — authenticator conformance incl. RP verification, 33/33
+- `npm run test:sync` — batching, 5/5
+- `npm run test:sync-safety` — edits made during a sync are never lost, 16/16
+- `npm run test:items` — search, folders, password check, 2FA keys, generator, sealed cache, 28/28
 - `npm run build` and `npm run build:pwa` — compile clean
 
 ## Manual matrix
@@ -52,6 +55,11 @@ Legend: **[E]** extension only · **[P]** PWA only · **[X]** both · **[S]** ne
 | 23 | Unreachable sync server | X | Clear error; local state intact; no silent data loss |
 | 24 | Device reset / key rotation | E | Old items stop multiplying; new keychain opens new items |
 | 25 | Recovery kit restore | E | Broken keychain unlocks but decrypts nothing; kit file + PIN restores; wrong PIN changes nothing; pre-break items readable and new items creatable after |
+| 26 | Trash, undo, restore, delete forever | S | Trash syncs both ways; only "delete forever" removes the item |
+| 27 | Two-step sign-in | E | The saved login has the identifier from the first page |
+| 28 | 2FA page | E | Code offered by itself; fills one box or split boxes |
+| 29 | Large vault (1,600 items) | E | Popup opens at once after the browser has been idle |
+| 30 | Dark, light, English, Québec French | E | Nothing truncated or unreadable |
 
 ## Release gates
 

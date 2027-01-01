@@ -8,16 +8,15 @@ A privacy-first identity vault that lets users:
 - Generate fully fictional but realistic personas for online sign-ups
 - Detect sign-up and login pages in the browser and suggest either a new fictional identity or an existing domain-linked one
 - Manage the same encrypted vault across browser, desktop, iOS, and Android clients
-  - **Shipped for browser and phone.** The extension and the mobile PWA both
-    reach one `vault-warden` on greencloud over the tailnet and open the same
-    vault from a master password. Identity is bound to the Tailscale *user*, so
-    every device a person adds is the same account.
-  - **Native iOS and Android are not planned.** See Phase 3 for the reasoning;
-    it is a decision, not a backlog item.
+  - **Shipped for browser and phone.** The extension, the native iPhone app +
+    AutoFill extension (`vault-warden/ios`), and the mobile PWA all reach
+    `vault-warden` over the tailnet and open the same vault from a master
+    password. Identity is bound to the Tailscale *user*, so every device a
+    person adds is the same account.
 
 **Not intended for:** impersonation, KYC bypass, forged identity documents, reference-image cloning, or evasive abuse automation.
 
-## Current State (v2.1)
+## Current State (v2.2)
 
 - Browser extension (Chrome + Firefox 128+ MV3) with PQC crypto, vault UI, popup, content script, onboarding
 - **Mobile vault (PWA)**, served by nginx at `warden.vaultwares.ca` — same origin
@@ -61,6 +60,7 @@ A privacy-first identity vault that lets users:
 - [x] Toolbar badge with per-tab match count
 - [x] Manual identity creation and editing (no generation endpoint required)
 - [x] WebAuthn authenticator: `navigator.credentials` interception, ES256 keygen, CBOR attestation, DER assertion signing, in-page consent, browser fallback
+- [x] Everyday parity with Proton Pass in the extension (v2.2.0): one shared interface for popup and vault page, notes, custom fields, folders, trash, password history and check, 2FA page prompt, field button; what is still missing is listed in `docs/extension-audit-2026-11.md`
 - [x] Field detection rewrite: shadow-DOM traversal, MutationObserver rescan for SPA forms, per-form scoping, keyboard navigation, save-login prompt
 
 ### Phase 2 — Integration
@@ -85,7 +85,11 @@ A privacy-first identity vault that lets users:
 - [x] Cross-platform QA matrix (`docs/qa-matrix.md`)
 - [ ] Keep paid/telecom/network features mocked
 
-#### Not planned: native iOS and Android — decided 2026-08-08
+#### Not planned: native Android (and, until September 2026, iOS) — decided 2026-08-08
+
+> Superseded for iOS: a sideloaded iPhone app with AutoFill now lives in
+> `vault-warden/ios`, built on a hosted macOS runner. The reasoning below is kept
+> for the record and still holds for Android and for a store release.
 
 Do not re-propose these. The reasoning, so it does not have to be rediscovered:
 

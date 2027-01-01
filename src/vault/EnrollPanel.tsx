@@ -47,7 +47,7 @@ export function EnrollPanel({ unlocked }: { unlocked: boolean }) {
         setBusy(false);
 
         if (!response?.success) {
-            setError(response?.error ?? 'Enrollment failed');
+            setError(response?.error ?? t('enrollFailed'));
             return;
         }
         setPassword('');
@@ -58,8 +58,8 @@ export function EnrollPanel({ unlocked }: { unlocked: boolean }) {
 
     if (!state) {
         return (
-            <div className="vw-card p-5 flex items-center gap-2 text-xs text-vw-console-text-secondary">
-                <Loader2 className="w-4 h-4 animate-spin" /> Checking device status…
+            <div className="vw-card p-5 flex items-center gap-2 text-xs text-t-dim">
+                <Loader2 className="w-4 h-4 animate-spin" /> {t('enrollCheckingStatus')}
             </div>
         );
     }
@@ -68,61 +68,59 @@ export function EnrollPanel({ unlocked }: { unlocked: boolean }) {
     const mismatch = confirmation.length > 0 && password !== confirmation;
 
     const enrollmentForm = !unlocked ? (
-        <div className="flex items-center gap-2 px-3 py-2 rounded-lg border border-vw-console-border bg-vw-console-surface text-xs text-vw-console-text-secondary">
+        <div className="flex items-center gap-2 px-3 py-2 rounded-xl border border-t-line bg-t-surface text-xs text-t-dim">
             <Lock className="w-4 h-4 flex-shrink-0" />
-            <span>Unlock the vault first — the key being wrapped only exists while it is open.</span>
+            <span>{t('enrollUnlockFirst')}</span>
         </div>
     ) : (
         <div className="space-y-3">
             <div>
-                <label className="block text-xs font-medium text-vw-console-text-secondary mb-1.5">
-                    Master password
+                <label className="block text-xs font-medium text-t-dim mb-1.5">
+                    {t('mpRestorePasswordLabel')}
                 </label>
                 <div className="flex gap-2">
                     <input
                         type={reveal ? 'text' : 'password'}
                         value={password}
                         onChange={(e) => { setPassword(e.target.value); setError(''); }}
-                        placeholder={`At least ${MIN_MASTER_PASSWORD_LENGTH} characters`}
-                        className="w-full px-3 py-2 bg-vw-console-surface border border-vw-console-border rounded-lg text-sm text-white focus:outline-none focus:border-vw-gold"
+                        placeholder={t('enrollPasswordPlaceholder', { n: String(MIN_MASTER_PASSWORD_LENGTH) })}
+                        className="w-full px-3 py-2 bg-t-surface border border-t-line rounded-xl text-sm text-t-ink focus:outline-none focus:border-t-accent"
                     />
                     <button
                         onClick={() => setReveal(!reveal)}
-                        className="px-3 bg-vw-console-surface border border-vw-console-border rounded-lg text-vw-console-text-secondary hover:text-white"
+                        className="px-3 bg-t-surface border border-t-line rounded-xl text-t-dim hover:text-t-ink"
                     >
                         {reveal ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
                 </div>
                 {tooShort && (
-                    <p className="text-[11px] text-vw-signal-warning mt-1">
-                        {password.length}/{MIN_MASTER_PASSWORD_LENGTH} characters
+                    <p className="text-[12px] text-t-warning mt-1">
+                        {t('enrollCharactersCount', { count: String(password.length), min: String(MIN_MASTER_PASSWORD_LENGTH) })}
                     </p>
                 )}
             </div>
 
             <div>
-                <label className="block text-xs font-medium text-vw-console-text-secondary mb-1.5">
-                    Confirm
+                <label className="block text-xs font-medium text-t-dim mb-1.5">
+                    {t('enrollConfirmLabel')}
                 </label>
                 <input
                     type={reveal ? 'text' : 'password'}
                     value={confirmation}
                     onChange={(e) => { setConfirmation(e.target.value); setError(''); }}
-                    className="w-full px-3 py-2 bg-vw-console-surface border border-vw-console-border rounded-lg text-sm text-white focus:outline-none focus:border-vw-gold"
+                    className="w-full px-3 py-2 bg-t-surface border border-t-line rounded-xl text-sm text-t-ink focus:outline-none focus:border-t-accent"
                 />
                 {mismatch && (
-                    <p className="text-[11px] text-vw-signal-warning mt-1">The two entries do not match.</p>
+                    <p className="text-[12px] text-t-warning mt-1">{t('enrollPasswordMismatch')}</p>
                 )}
             </div>
 
-            <p className="text-[11px] text-vw-console-text-secondary/70 leading-relaxed">
-                Your items are not re-encrypted — this wraps the existing key, so
-                nothing in the vault changes and a later password change will not
-                touch them either. There is no recovery if you forget it.
+            <p className="text-[12px] text-t-dim leading-relaxed">
+                {t('enrollNoRecoveryNote')}
             </p>
 
             {error && (
-                <div className="flex items-start gap-2 px-3 py-2 rounded-lg border border-vw-signal-alert/40 bg-vw-signal-alert/10 text-xs text-vw-signal-alert">
+                <div className="flex items-start gap-2 px-3 py-2 rounded-xl border border-t-line bg-t-raised text-xs text-t-alert">
                     <AlertCircle className="w-4 h-4 flex-shrink-0 mt-px" />
                     <span>{error}</span>
                 </div>
@@ -131,11 +129,11 @@ export function EnrollPanel({ unlocked }: { unlocked: boolean }) {
             <button
                 onClick={enroll}
                 disabled={busy || password.length < MIN_MASTER_PASSWORD_LENGTH || password !== confirmation}
-                className="w-full py-2.5 bg-vw-gold text-vw-console-bg rounded-lg text-sm font-medium hover:bg-[#C69431] disabled:opacity-50 flex items-center justify-center gap-2"
+                className="w-full py-2.5 bg-t-accent-fill text-t-on-accent rounded-xl text-sm font-medium hover:brightness-105 disabled:opacity-50 flex items-center justify-center gap-2"
             >
                 {busy
-                    ? <><Loader2 className="w-4 h-4 animate-spin" /> Enrolling…</>
-                    : 'Set master password'}
+                    ? <><Loader2 className="w-4 h-4 animate-spin" /> {t('enrollBusy')}</>
+                    : t('enrollSetAction')}
             </button>
         </div>
     );
@@ -143,28 +141,22 @@ export function EnrollPanel({ unlocked }: { unlocked: boolean }) {
     return (
         <div className="vw-card p-5">
             <div className="flex items-center gap-2 mb-1">
-                <Smartphone className="w-4 h-4 text-vw-gold" />
-                <h3 className="text-sm font-semibold text-white">Other devices</h3>
+                <Smartphone className="w-4 h-4 text-t-accent" />
+                <h3 className="text-sm font-semibold text-t-ink">{t('enrollOtherDevicesTitle')}</h3>
             </div>
-            <p className="text-xs text-vw-console-text-secondary mb-4">{describeEnrollment(state)}</p>
+            <p className="text-xs text-t-dim mb-4">{describeEnrollment(state)}</p>
 
             {!reachable && (
-                <div className="flex items-start gap-2 mb-4 px-3 py-2 rounded-lg border border-vw-console-border bg-vw-console-surface text-xs text-vw-signal-warning">
+                <div className="flex items-start gap-2 mb-4 px-3 py-2 rounded-xl border border-t-line bg-t-surface text-xs text-t-warning">
                     <AlertCircle className="w-4 h-4 flex-shrink-0 mt-px" />
-                    <span>
-                        vault-warden is unreachable, so this shows local state only. Check the
-                        sync server address in Settings and that the host is on your tailnet.
-                    </span>
+                    <span>{t('enrollUnreachableNote')}</span>
                 </div>
             )}
 
             {state.status === 'enrolled' && (
-                <div className="flex items-start gap-2 px-3 py-2 rounded-lg border border-vw-signal-online/40 bg-vw-signal-online/10 text-xs text-vw-signal-online">
+                <div className="flex items-start gap-2 px-3 py-2 rounded-xl border border-t-line bg-t-raised text-xs text-t-online">
                     <Check className="w-4 h-4 flex-shrink-0 mt-px" />
-                    <span>
-                        On another device, open the vault and choose “I already have a master
-                        password”. Your PIN stays local to this browser.
-                    </span>
+                    <span>{t('enrollHowToConnectOther')}</span>
                 </div>
             )}
 
@@ -172,22 +164,22 @@ export function EnrollPanel({ unlocked }: { unlocked: boolean }) {
 
             {state.status === 'remote-available' && (
                 <div className="space-y-4">
-                    <div className="p-3.5 rounded-lg border border-vw-console-border bg-vw-console-surface">
-                        <p className="text-xs font-medium text-white mb-2">{t('mpRestoreTitle')}</p>
+                    <div className="p-3.5 rounded-xl border border-t-line bg-t-surface">
+                        <p className="text-xs font-medium text-t-ink mb-2">{t('mpRestoreTitle')}</p>
                         <MasterPasswordRestorePanel onRestored={() => window.location.reload()} />
                     </div>
 
-                    <div className="pt-2 border-t border-vw-console-border/50">
+                    <div className="pt-2 border-t border-t-line">
                         <button
                             type="button"
                             onClick={() => setShowReplace(!showReplace)}
-                            className="text-xs text-vw-gold hover:underline"
+                            className="text-xs text-t-accent hover:underline"
                         >
                             {t('enrollReplaceToggle')}
                         </button>
                         {showReplace && (
                             <div className="mt-3 space-y-3">
-                                <p className="text-[11px] text-vw-console-text-secondary/80 leading-relaxed">
+                                <p className="text-[12px] text-t-dim leading-relaxed">
                                     {t('enrollReplaceWarning')}
                                 </p>
                                 {enrollmentForm}
@@ -198,7 +190,7 @@ export function EnrollPanel({ unlocked }: { unlocked: boolean }) {
             )}
 
             {done && state.status === 'enrolled' && (
-                <p className="text-[11px] text-vw-signal-online mt-3">Master password set.</p>
+                <p className="text-[12px] text-t-online mt-3">{t('enrollDoneToast')}</p>
             )}
         </div>
     );

@@ -20,6 +20,8 @@ export interface PageRequest {
     requestId: string;
     kind: 'create' | 'get' | 'abort';
     origin: string;
+    /** `mediation: 'conditional'`: offer the passkey in the sign-in field, no prompt. */
+    conditional?: boolean;
     options?: SerializedCreationOptions | SerializedRequestOptions;
 }
 
