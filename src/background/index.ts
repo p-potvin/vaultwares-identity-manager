@@ -1,4 +1,4 @@
-import { initKeychain, wrapAndStoreMasterKey, unwrapMasterKey, setCachedMasterKey, getCachedMasterKey, setLockDeadline, onMasterKeyCleared, setDeviceId, getKeychain, isInitialized, getKemPublicKey, getSigKeyPair, getKemSecretKey, clearKeychain } from '../crypto/keychain';
+import { initKeychain, wrapAndStoreMasterKey, clearWrappedMasterKey, unwrapMasterKey, setCachedMasterKey, getCachedMasterKey, setLockDeadline, onMasterKeyCleared, setDeviceId, getKeychain, isInitialized, getKemPublicKey, getSigKeyPair, getKemSecretKey, clearKeychain } from '../crypto/keychain';
 import { OpenedItems } from '../utils/opened-items';
 import { createEnvelope, openEnvelope, createVaultItem } from '../crypto/envelope';
 import { generateRecoveryKit, downloadRecoveryKit, parseRecoveryKit, restoreFromRecoveryKit } from '../crypto/recovery';
@@ -12,14 +12,16 @@ import { matchStrength, MATCH_NONE, MATCH_EXACT, normalizeDomain, getFullDomain,
 import { withFolder } from '../utils/items';
 import { getEncryptedIdentities, saveEncryptedIdentity, deleteEncryptedIdentity, replaceAllEncryptedIdentities, encryptIdentity, decryptIdentity } from '../utils/identity-storage';
 import { register as apiRegister } from '../api/auth';
-import { enqueueCreate, enqueueUpdate, enqueueDelete, fullSync, startAutoSync, syncSoon, syncIfStale, clearQueue } from '../api/sync-queue';
+import { enqueueCreate, enqueueUpdate, enqueueDelete, fullSync, startAutoSync, syncSoon, syncIfStale, clearQueue, VERIFIED_KEY } from '../api/sync-queue';
 import { generateIdentity as generateIdentityApi } from '../api/generation';
 import { fetchAccountKey, putAccountKey, getIdentityVaultId, fetchSealedKeychain, putSealedKeychain, fetchWhoami, fetchDevices } from '../api/warden';
 import { buildEnrollment, validateMasterPassword, type EnrollmentState } from '../crypto/enrollment';
 import { openAccountKeyBlob, openPortableKeychain, fromPortableKeychain } from '../crypto/account-key';
 import { prepareCeremony, performCreate, performGet, isRelatedRpId, WebAuthnError, type PasskeyRecord, type VaultAccess } from '../webauthn/service';
+import { isRpIdAllowed } from '../webauthn/authenticator';
 import type { SerializedCreationOptions, SerializedRequestOptions } from '../webauthn/types';
 import { localStore, sessionStore } from '../platform/store';
+import { t } from '../i18n/strings';
 import { PASSWORD_HISTORY_LIMIT } from '../types';
 import type { VaultItem, EncryptedVaultItem, ItemType, VaultItemData, VaultItemMetadata, VaultSettings, RecoveryKit, Identity, GeneratedIdentityData, PasskeyItem, LoginItem } from '../types';
 
@@ -121,8 +123,12 @@ let lockTimer: ReturnType<typeof setTimeout> | null = null;
  * already cached in this worker — and is dropped on lock.
  */
 const openedItems = new OpenedItems(getCachedMasterKey);
+const DRAFT_SESSION_KEY = 'vw_draft';
 
-onMasterKeyCleared(() => openedItems.clear());
+onMasterKeyCleared(() => {
+    openedItems.clear();
+    void sessionStore.remove([DRAFT_SESSION_KEY, GENERATED_KEY, PENDING_SAVE_KEY, NOTED_IDENTIFIER_KEY]).catch(() => {});
+});
 
 /**
  * When each item was last filled or copied on this device.
@@ -356,7 +362,7 @@ async function resetLockTimer(): Promise<void> {
 /** Messages that mean someone is using the vault, so the idle lock restarts. */
 const ACTIVITY_MESSAGES = new Set<string>([
     'GET_ITEMS', 'GET_ITEM_SUMMARY', 'CREATE_ITEM', 'CREATE_ITEMS', 'UPDATE_ITEM', 'DELETE_ITEMS', 'TRASH_ITEMS', 'RESTORE_ITEMS', 'MOVE_ITEMS', 'PIN_ITEM',
-    'GET_IDENTITIES', 'CREATE_IDENTITY', 'UPDATE_IDENTITY', 'UPDATE_ITEM_LAST_USED',
+    'GET_IDENTITIES', 'CREATE_IDENTITY', 'UPDATE_IDENTITY', 'DELETE_IDENTITY', 'UPDATE_ITEM_LAST_USED',
     'SAVE_LOGIN_FROM_PAGE', 'WEBAUTHN_CREATE', 'WEBAUTHN_GET',
 ]);
 
@@ -463,12 +469,15 @@ async function handleResetDevice(payload: { confirm?: string } | undefined): Pro
     try {
         await clearKeychain();
         await openedItems.erase();
-        await localStore.remove([ENROLLED_AT_KEY]);
+        lastUsed = null;
+        await localStore.remove([ENROLLED_AT_KEY, LAST_USED_KEY, VERIFIED_KEY]);
+        await sessionStore.remove([DRAFT_SESSION_KEY, GENERATED_KEY, PENDING_SAVE_KEY, NOTED_IDENTIFIER_KEY]).catch(() => {});
         await replaceAllEncryptedItems([]);
         await replaceAllEncryptedIdentities([]);
         await clearQueue();
         await setSyncCursor('');
         if (lockTimer) clearTimeout(lockTimer);
+        announceChange();
         return { success: true };
     } catch (e) {
         return { success: false, error: (e as Error).message };
@@ -577,10 +586,12 @@ function withPasswordHistory(before: VaultItem, data: VaultItemData, now: string
     };
 }
 
-function handleUpdateItem(payload: { id: string; data: VaultItemData; metadata: VaultItemMetadata }): Promise<MessageResponse> {
+function handleUpdateItem(payload: { id: string; itemType?: ItemType; data: VaultItemData; metadata: VaultItemMetadata }): Promise<MessageResponse> {
     return respond(async () => {
         const [updated] = await changeItems([payload.id], item => ({
             ...item,
+            // The one change of type there is: a note an older version kept in a login.
+            itemType: item.itemType === 'login' && payload.itemType === 'note' ? 'note' : item.itemType,
             data: withPasswordHistory(item, payload.data, new Date().toISOString()),
             metadata: withNormalizedLoginUrl(item.itemType, payload.data, payload.metadata),
         }));
@@ -616,7 +627,7 @@ function handleDeleteItems(payload: { ids: string[] }): Promise<MessageResponse>
         const gone = new Set(payload.ids);
         // Queued before the item goes: stopping between the two then leaves an
         // item that gets deleted at the next sync, not one that comes back.
-        for (const id of gone) await enqueueDelete(id);
+        for (const { id, envelope } of (await getEncryptedItems()).filter(item => gone.has(item.id))) await enqueueDelete(id, envelope.updatedAt);
         await mutateEncryptedItems(items => items.filter(item => !gone.has(item.id)));
         syncSoon();
         announceChange();
@@ -1037,6 +1048,8 @@ async function handleCreateIdentity(payload: { data: GeneratedIdentityData }): P
         const encrypted = encryptIdentity(identity, kemPubKey, sigKp.secretKey, keychain.deviceId);
         await saveEncryptedIdentity(encrypted);
         await enqueueCreate(encrypted);
+        syncSoon();
+        announceChange();
         flashSavedBadge();
 
         return { success: true, data: identity };
@@ -1058,6 +1071,8 @@ async function handleUpdateIdentity(payload: { identity: Identity }): Promise<Me
         const encrypted = encryptIdentity(updated, kemPubKey, sigKp.secretKey, keychain.deviceId);
         await saveEncryptedIdentity(encrypted);
         await enqueueUpdate(encrypted);
+        syncSoon();
+        announceChange();
 
         return { success: true, data: updated };
     } catch (e) {
@@ -1067,9 +1082,12 @@ async function handleUpdateIdentity(payload: { identity: Identity }): Promise<Me
 
 async function handleDeleteIdentity(payload: { id: string }): Promise<MessageResponse> {
     try {
+        const saved = (await getEncryptedIdentities()).find(identity => identity.id === payload.id);
         await deleteEncryptedIdentity(payload.id);
         // The tombstone is what tells other devices to drop their copy.
-        await enqueueDelete(payload.id);
+        await enqueueDelete(payload.id, saved?.envelope.updatedAt);
+        syncSoon();
+        announceChange();
         return { success: true };
     } catch (e) {
         return { success: false, error: (e as Error).message };
@@ -1112,8 +1130,10 @@ async function passkeysNear(rpId: string): Promise<EncryptedVaultItem[]> {
 }
 
 const passkeyVaultAccess: VaultAccess = {
-    mayHavePasskey: async (rpId, exact) => (await passkeysNear(rpId))
-        .some(({ envelope: { metadata } }) => !exact || !metadata.domain || metadata.domain.toLowerCase() === rpId.toLowerCase()),
+    mayHavePasskey: async (rpId, exact, origin) => (await passkeysNear(rpId))
+        .some(({ envelope: { metadata } }) =>
+            (!exact || !metadata.domain || metadata.domain.toLowerCase() === rpId.toLowerCase())
+            && (!origin || !metadata.domain || isRpIdAllowed(metadata.domain, origin))),
 
     isUnlocked: async () => (await getCachedMasterKey()) !== null,
 
@@ -1498,7 +1518,7 @@ async function handleEnrollMasterPassword(payload: { password: string; confirmat
         if (!check.ok) return { success: false, error: check.reason };
 
         const masterKey = await getCachedMasterKey();
-        if (!masterKey) return { success: false, error: 'Unlock the vault before setting a master password', locked: true };
+        if (!masterKey) return { success: false, error: t('enrollLocked'), locked: true };
 
         const keychain = await getKeychain();
         if (!keychain) return { success: false, error: 'Keychain not initialised' };
@@ -1529,15 +1549,20 @@ async function handleEnrollMasterPassword(payload: { password: string; confirmat
  */
 async function handleBootstrapFromMasterPassword(payload: { password: string; pin?: string }): Promise<MessageResponse> {
     try {
+        const cleanPin = payload.pin?.trim();
+        if (cleanPin && cleanPin.length < 4) {
+            return { success: false, error: t('pinMinLengthError') };
+        }
+
         const accountKey = await fetchAccountKey();
-        if (!accountKey) return { success: false, error: 'This account has no master password enrolled yet' };
+        if (!accountKey) return { success: false, error: t('restoreNotEnrolled') };
 
         const masterKey = openAccountKeyBlob(accountKey, payload.password);
-        if (!masterKey) return { success: false, error: 'Incorrect master password' };
+        if (!masterKey) return { success: false, error: t('restoreWrongPassword') };
 
         const vaultId = await getIdentityVaultId();
         const sealed = await fetchSealedKeychain(vaultId);
-        if (!sealed) return { success: false, error: 'No keychain found on the server for this account' };
+        if (!sealed) return { success: false, error: t('restoreNoKeychain') };
 
         const portable = openPortableKeychain(sealed, masterKey);
         const deviceId = (await getKeychain())?.deviceId ?? crypto.randomUUID();
@@ -1546,10 +1571,10 @@ async function handleBootstrapFromMasterPassword(payload: { password: string; pi
         await localStore.set({ vw_keychain: state });
         await setCachedMasterKey(masterKey);
 
-        // A local PIN is optional here; without one the master password is
-        // required on every unlock.
-        if (payload.pin) {
-            await wrapAndStoreMasterKey(masterKey, payload.pin);
+        if (cleanPin) {
+            await wrapAndStoreMasterKey(masterKey, cleanPin);
+        } else {
+            await clearWrappedMasterKey();
         }
         await localStore.set({ [ENROLLED_AT_KEY]: new Date().toISOString() });
         await resetLockTimer();
@@ -1612,14 +1637,40 @@ async function vetPageMessage(message: Message, sender: chrome.runtime.MessageSe
     if (!PAGE_MESSAGES.has(message.type) || !sender.url) {
         return { success: false, error: 'Not available to web pages' };
     }
+    const isSubframe = !!sender.frameId && sender.frameId !== 0;
+    if (isSubframe && !message.type.startsWith('WEBAUTHN_')) {
+        const topUrl = sender.tab?.url ?? '';
+        const frameDomain = getRegistrableDomain(sender.url);
+        const sameSite = !!topUrl && !!frameDomain && frameDomain === getRegistrableDomain(topUrl);
+        if (!sameSite) {
+            if (message.type === 'GET_SETTINGS') {
+                return {
+                    success: true,
+                    data: { ...settingsForPage(await getSettings(), sender.url), autoFillEnabled: false, savePromptEnabled: false },
+                };
+            }
+            if (message.type === 'GET_PAGE_MATCHES' || message.type === 'GET_PAGE_IDENTITIES' || message.type === 'GET_IDENTIFIER_SUGGESTIONS') {
+                return { success: true, data: [] };
+            }
+            if (message.type === 'QUEUE_SAVE_PROMPT' || message.type === 'NOTE_IDENTIFIER' || message.type === 'SAVE_LOGIN_FROM_PAGE' || message.type === 'EXCLUDE_SITE') {
+                return { success: false, error: 'Cross-origin subframe denied' };
+            }
+        }
+    }
     if (message.type === 'GET_SETTINGS') {
         return { success: true, data: settingsForPage(await getSettings(), sender.url) };
     }
     if (SITE_MESSAGES.has(message.type)) message.payload = { ...message.payload, url: sender.url };
+    if (message.type === 'EXCLUDE_SITE') {
+        const pending = (await handleGetPendingSave(sender.tab?.id)).data as PendingSave | null;
+        if (pending?.url) message.payload = { ...message.payload, url: pending.url };
+    }
     if (message.type.startsWith('WEBAUTHN_')) {
         const { origin } = new URL(sender.url);
         const top = sender.frameId ? sender.tab?.url : undefined;
-        message.payload = { ...message.payload, origin, crossOrigin: !!top && new URL(top).origin !== origin };
+        const topCrossOrigin = !!top && new URL(top).origin !== origin;
+        const bridgeCrossOrigin = Boolean(message.payload?.crossOrigin);
+        message.payload = { ...message.payload, origin, crossOrigin: topCrossOrigin || bridgeCrossOrigin };
     }
     if (message.type === 'SAVE_LOGIN_FROM_PAGE') {
         // Often answered on the page after the sign-in page, so the site is the

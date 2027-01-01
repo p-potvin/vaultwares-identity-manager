@@ -886,10 +886,6 @@ const STRINGS = {
         en: 'Master password',
         qc: 'Mot de passe maître',
     },
-    mpRestorePinOptionalLabel: {
-        en: 'Local PIN (optional)',
-        qc: 'NIP local (facultatif)',
-    },
     mpRestoreAction: {
         en: 'Sign in & sync',
         qc: 'Se connecter et synchroniser',
@@ -1627,6 +1623,358 @@ const STRINGS = {
     codeFill: {
         en: 'Fill code',
         qc: 'Remplir le code',
+    },
+    confirmCardFrameFill: {
+        en: 'Fill card details into {host}?',
+        qc: 'Remplir les détails de la carte dans {host} ?',
+    },
+    mpRestorePinLabel: {
+        en: 'Local PIN (at least 4 characters)',
+        qc: 'NIP local (au moins 4 caractères)',
+    },
+    pinMinLengthError: {
+        en: 'Choose a local PIN of at least 4 characters.',
+        qc: 'Choisissez un NIP local d’au moins 4 caractères.',
+    },
+    enrollCheckingStatus: {
+        en: 'Checking device status…',
+        qc: 'Vérification de l’état de l’appareil…',
+    },
+    enrollUnlockFirst: {
+        en: 'Unlock the vault first — the key being wrapped only exists while it is open.',
+        qc: 'Déverrouillez d’abord le coffre — la clé à protéger n’existe que lorsqu’il est ouvert.',
+    },
+    enrollPasswordPlaceholder: {
+        en: 'At least {n} characters',
+        qc: 'Au moins {n} caractères',
+    },
+    enrollCharactersCount: {
+        en: '{count}/{min} characters',
+        qc: '{count}/{min} caractères',
+    },
+    enrollConfirmLabel: {
+        en: 'Confirm',
+        qc: 'Confirmer',
+    },
+    enrollPasswordMismatch: {
+        en: 'The two entries do not match.',
+        qc: 'Les deux entrées ne correspondent pas.',
+    },
+    enrollNoRecoveryNote: {
+        en: 'Your items are not re-encrypted — this wraps the existing key, so nothing in the vault changes and a later password change will not touch them either. There is no recovery if you forget it.',
+        qc: 'Vos éléments ne sont pas rechiffrés — ceci enveloppe la clé existante, donc rien ne change dans le coffre et un changement ultérieur ne les touchera pas non plus. Aucune récupération n’est possible en cas d’oubli.',
+    },
+    enrollBusy: {
+        en: 'Enrolling…',
+        qc: 'Inscription…',
+    },
+    enrollSetAction: {
+        en: 'Set master password',
+        qc: 'Définir le mot de passe maître',
+    },
+    enrollFailed: {
+        en: 'Enrollment failed.',
+        qc: 'L’inscription a échoué.',
+    },
+    enrollOtherDevicesTitle: {
+        en: 'Other devices',
+        qc: 'Autres appareils',
+    },
+    enrollUnreachableNote: {
+        en: 'vault-warden is unreachable, so this shows local state only. Check the sync server address in Settings and that the host is on your tailnet.',
+        qc: 'vault-warden est injoignable, seul l’état local est affiché. Vérifiez l’adresse du serveur de synchronisation dans Paramètres et que l’hôte est sur votre tailnet.',
+    },
+    enrollHowToConnectOther: {
+        en: 'On another device, open the vault and choose “I already have a master password”. Your PIN stays local to this browser.',
+        qc: 'Sur un autre appareil, ouvrez le coffre et choisissez « J’ai déjà un mot de passe maître ». Votre NIP reste local à ce navigateur.',
+    },
+    enrollDoneToast: {
+        en: 'Master password set.',
+        qc: 'Mot de passe maître défini.',
+    },
+    enrollStateUninitialised: {
+        en: 'Finish setup before enabling other devices.',
+        qc: 'Terminez la configuration avant d’activer d’autres appareils.',
+    },
+    enrollStateLocalOnly: {
+        en: 'This vault exists on this browser only. Set a master password to open it from your phone.',
+        qc: 'Ce coffre n’existe que dans ce navigateur. Définissez un mot de passe maître pour l’ouvrir sur votre téléphone.',
+    },
+    enrollStateEnrolled: {
+        en: 'Other devices can open this vault with your master password. Enrolled {date}.',
+        qc: 'D’autres appareils peuvent ouvrir ce coffre avec votre mot de passe maître. Activé le {date}.',
+    },
+    enrollStateRemoteAvailable: {
+        en: 'This account already has a master password. Enter it to bring this device online.',
+        qc: 'Ce compte possède déjà un mot de passe maître. Entrez-le pour synchroniser cet appareil.',
+    },
+    enrollErrMinLength: {
+        en: 'Use at least {n} characters. This one is wrapped on the server, where a short password can be attacked offline.',
+        qc: 'Utilisez au moins {n} caractères. Cette clé est stockée sur le serveur, où un mot de passe court peut être attaqué hors ligne.',
+    },
+    enrollErrDigitsOnly: {
+        en: 'Digits alone are guessable at this length. Use a passphrase.',
+        qc: 'Des chiffres seuls sont faciles à deviner à cette longueur. Utilisez une phrase secrète.',
+    },
+    mobileFieldSite: {
+        en: 'Site',
+        qc: 'Site',
+    },
+    mobileFieldEmail: {
+        en: 'Email',
+        qc: 'Courriel',
+    },
+    mobileFieldUsername: {
+        en: 'Username',
+        qc: 'Nom d’utilisateur',
+    },
+    mobileFieldPassword: {
+        en: 'Password',
+        qc: 'Mot de passe',
+    },
+    mobileFieldNotes: {
+        en: 'Notes',
+        qc: 'Notes',
+    },
+    mobileFieldNote: {
+        en: 'Note',
+        qc: 'Note',
+    },
+    mobileFieldHolder: {
+        en: 'Cardholder',
+        qc: 'Titulaire',
+    },
+    mobileFieldNumber: {
+        en: 'Number',
+        qc: 'Numéro',
+    },
+    mobileFieldExpires: {
+        en: 'Expires',
+        qc: 'Expiration',
+    },
+    mobileFieldCvv: {
+        en: 'CVV',
+        qc: 'CVV',
+    },
+    mobileFieldName: {
+        en: 'Name',
+        qc: 'Nom',
+    },
+    mobileFieldStreet: {
+        en: 'Street',
+        qc: 'Rue',
+    },
+    mobileFieldCity: {
+        en: 'City',
+        qc: 'Ville',
+    },
+    mobileFieldRegion: {
+        en: 'Region',
+        qc: 'Province ou région',
+    },
+    mobileFieldPostal: {
+        en: 'Postal code',
+        qc: 'Code postal',
+    },
+    mobileFieldCountry: {
+        en: 'Country',
+        qc: 'Pays',
+    },
+    mobileFieldPhone: {
+        en: 'Phone',
+        qc: 'Téléphone',
+    },
+    mobileFieldIssuer: {
+        en: 'Issuer',
+        qc: 'Émetteur',
+    },
+    mobileAccount: {
+        en: 'Account',
+        qc: 'Compte',
+    },
+    mobileInstallTap: {
+        en: 'Add this to your Home Screen — tap',
+        qc: 'Ajoutez ceci à votre écran d’accueil — touchez',
+    },
+    mobileShare: {
+        en: 'Share',
+        qc: 'Partager',
+    },
+    mobileInstallThen: {
+        en: 'then',
+        qc: 'puis',
+    },
+    mobileAdd: {
+        en: 'Add',
+        qc: 'Ajouter',
+    },
+    mobileInstallAdd: {
+        en: 'Add to Home Screen',
+        qc: 'Sur l’écran d’accueil',
+    },
+    mobileInstallWhy: {
+        en: 'Safari clears the offline copy after about a week otherwise.',
+        qc: 'Sinon, Safari efface la copie hors ligne après environ une semaine.',
+    },
+    mobileInstallDismiss: {
+        en: 'Don’t show again',
+        qc: 'Ne plus afficher',
+    },
+    mobileUnreachableTitle: {
+        en: 'Can’t reach the vault',
+        qc: 'Coffre injoignable',
+    },
+    mobileUnreachableBody: {
+        en: 'vault-warden answers only on the tailnet. Check that Tailscale is connected on this phone, then try again.',
+        qc: 'vault-warden ne répond que sur le tailnet. Vérifiez que Tailscale est connecté sur ce téléphone, puis réessayez.',
+    },
+    mobileTryAgain: {
+        en: 'Try again',
+        qc: 'Réessayer',
+    },
+    mobileNotEnrolledTitle: {
+        en: 'No master password yet',
+        qc: 'Aucun mot de passe maître',
+    },
+    mobileNotEnrolledBody: {
+        en: 'This phone opens the vault with a master password, and none has been set. Open the extension on your computer and set one there first.',
+        qc: 'Ce téléphone ouvre le coffre avec un mot de passe maître, et aucun n’est défini. Ouvrez l’extension sur votre ordinateur et définissez-en un d’abord.',
+    },
+    mobileCheckAgain: {
+        en: 'Check again',
+        qc: 'Vérifier de nouveau',
+    },
+    mobileWrongPassword: {
+        en: 'That password does not open this vault.',
+        qc: 'Ce mot de passe n’ouvre pas ce coffre.',
+    },
+    mobileUnlockingAs: {
+        en: 'Unlocking as',
+        qc: 'Déverrouillage en tant que',
+    },
+    mobileDeriving: {
+        en: 'Deriving key…',
+        qc: 'Dérivation de la clé…',
+    },
+    mobileUnlock: {
+        en: 'Unlock',
+        qc: 'Déverrouiller',
+    },
+    mobileArgonNote: {
+        en: 'Argon2id runs on this phone; the password never leaves it.',
+        qc: 'Argon2id s’exécute sur ce téléphone; le mot de passe ne le quitte jamais.',
+    },
+    mobileAuthenticator: {
+        en: 'Authenticator',
+        qc: 'Authentificateur',
+    },
+    mobileCopyField: {
+        en: 'Copy: {label}',
+        qc: 'Copier : {label}',
+    },
+    mobileHideField: {
+        en: 'Hide: {label}',
+        qc: 'Masquer : {label}',
+    },
+    mobileShowField: {
+        en: 'Show: {label}',
+        qc: 'Afficher : {label}',
+    },
+    mobileOneTimeCode: {
+        en: 'One-time code',
+        qc: 'Code à usage unique',
+    },
+    mobilePasskeyNote: {
+        en: 'This page cannot sign in with passkeys. Use the browser extension, or the VaultWarden iPhone app.',
+        qc: 'Cette page ne peut pas se connecter avec des clés d’accès. Utilisez l’extension de navigateur ou l’application iPhone VaultWarden.',
+    },
+    mobileBack: {
+        en: 'Back to the list',
+        qc: 'Retour à la liste',
+    },
+    mobileConnecting: {
+        en: 'Connecting…',
+        qc: 'Connexion…',
+    },
+    mobileSearch: {
+        en: 'Search {n} items',
+        qc: 'Rechercher parmi {n} éléments',
+    },
+    mobileLock: {
+        en: 'Lock the vault',
+        qc: 'Verrouiller le coffre',
+    },
+    mobileEmpty: {
+        en: 'This vault has no items yet.',
+        qc: 'Ce coffre ne contient encore aucun élément.',
+    },
+    mobileNoMatch: {
+        en: 'Nothing matches “{query}”.',
+        qc: 'Aucun résultat pour « {query} ».',
+    },
+    mobileCopied: {
+        en: '{label} copied — clears in {time}',
+        qc: '{label} : copié — effacé dans {time}',
+    },
+    mobileClipboardCleared: {
+        en: 'Clipboard cleared',
+        qc: 'Presse-papiers effacé',
+    },
+    mobileUnreadable: {
+        en: 'Items on the server that this vault’s key cannot open, and so are not shown: {n}. Usually left behind by a key change; they can no longer be opened.',
+        qc: 'Éléments sur le serveur que la clé de ce coffre ne peut pas ouvrir, donc non affichés : {n}. Ils restent généralement d’un changement de clé et ne peuvent plus être ouverts.',
+    },
+    restoreNotEnrolled: {
+        en: 'This account has no master password yet.',
+        qc: 'Ce compte n’a pas encore de mot de passe maître.',
+    },
+    restoreWrongPassword: {
+        en: 'Incorrect master password.',
+        qc: 'Mot de passe maître incorrect.',
+    },
+    restoreNoKeychain: {
+        en: 'The server has no keys for this account.',
+        qc: 'Le serveur n’a aucune clé pour ce compte.',
+    },
+    enrollLocked: {
+        en: 'Unlock the vault before setting a master password.',
+        qc: 'Déverrouillez le coffre avant de définir un mot de passe maître.',
+    },
+    importRepeated: {
+        en: 'Repeated in this file',
+        qc: 'Répété dans ce fichier',
+    },
+    importBadZip: {
+        en: 'This ZIP file is damaged or is not a ZIP file.',
+        qc: 'Ce fichier ZIP est endommagé ou n’en est pas un.',
+    },
+    importZipUnsupported: {
+        en: 'This ZIP file uses a format that cannot be read here.',
+        qc: 'Ce fichier ZIP utilise un format illisible ici.',
+    },
+    importZipTooBig: {
+        en: 'This ZIP file holds more than 64 MB of data to import.',
+        qc: 'Ce fichier ZIP contient plus de 64 Mo de données à importer.',
+    },
+    importBadJson: {
+        en: 'This is not a valid JSON file.',
+        qc: 'Ce fichier JSON n’est pas valide.',
+    },
+    importNoVaults: {
+        en: 'No vaults found. Is this a Proton Pass export?',
+        qc: 'Aucun coffre trouvé. Est-ce bien une exportation Proton Pass?',
+    },
+    importNoRows: {
+        en: 'The file has no data rows.',
+        qc: 'Le fichier ne contient aucune donnée.',
+    },
+    importNoPasswordColumn: {
+        en: 'No password column found. Supported: Proton Pass (.zip/.json/.csv), Bitwarden, Chrome, LastPass and 1Password CSV.',
+        qc: 'Aucune colonne de mot de passe trouvée. Formats acceptés : Proton Pass (.zip/.json/.csv), Bitwarden, Chrome, LastPass et CSV 1Password.',
+    },
+    importZipEmpty: {
+        en: 'No data.json or .csv file found in this ZIP file.',
+        qc: 'Aucun fichier data.json ou .csv trouvé dans ce fichier ZIP.',
     },
 } satisfies StringTable;
 

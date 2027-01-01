@@ -397,7 +397,12 @@ function IdentityDetailView({ identity, items, allItems, onBack, onDelete, onEdi
                 </div>
                 <div className="flex-1">
                     <h1 className="text-2xl font-bold text-t-ink">{identity.fullName}</h1>
-                    <p className="text-sm text-t-dim mt-1">{identity.gender} · {identity.birthDate} · {identity.nationality}</p>
+                    <p className="text-sm text-t-dim mt-1">
+                        {identity.gender === 'male' ? t('genderMale')
+                            : identity.gender === 'female' ? t('genderFemale')
+                                : identity.gender === 'non-binary' ? t('genderNonBinary')
+                                    : t('genderOther')} · {identity.birthDate} · {identity.nationality}
+                    </p>
                     <p className="text-sm text-t-dim mt-2">{identity.bio}</p>
                 </div>
                 <div className="flex items-center gap-4">

@@ -155,10 +155,42 @@ export function collectInputs(root: ParentNode = document): HTMLInputElement[] {
 export function isVisible(element: HTMLElement): boolean {
     if (element.hidden) return false;
     if ((element as HTMLInputElement).disabled) return false;
+    if (element.getAttribute('aria-hidden') === 'true') return false;
     if (element.getClientRects().length === 0) return false;
-    const style = element.ownerDocument.defaultView?.getComputedStyle(element);
-    if (!style) return true;
-    return style.visibility !== 'hidden' && style.display !== 'none' && style.opacity !== '0';
+    const view = element.ownerDocument.defaultView;
+    if (!view) return true;
+
+    // Measured on the page, not the window: a field scrolled past is still there,
+    // one parked at left: -9999px is not.
+    const rect = element.getBoundingClientRect();
+    if (rect.width < 8 || rect.height < 8) return false;
+    if (rect.right + view.scrollX <= 0 || rect.bottom + view.scrollY <= 0) return false;
+
+    // Inherited, so the field's own value is the answer.
+    const own = view.getComputedStyle(element);
+    if (own.visibility !== 'visible') return false;
+
+    // Opacity and clipping are not inherited: a field inside a see-through or
+    // collapsed box looks fine on its own.
+    const { body, documentElement } = element.ownerDocument;
+    let position = own.position;
+    for (let current: HTMLElement | null = element; current; current = current.parentElement) {
+        const style = current === element ? own : view.getComputedStyle(current);
+        if (current.getAttribute('aria-hidden') === 'true') return false;
+        const opacity = Number.parseFloat(style.opacity);
+        if (Number.isFinite(opacity) && opacity < 0.05) return false;
+        if (current === element || current === body || current === documentElement) continue;
+
+        // A fixed or absolute box escapes the overflow of what it is not placed against.
+        const clipsIt = position === 'fixed' ? false : position === 'absolute' ? style.position !== 'static' : true;
+        if (!clipsIt) continue;
+        if (style.overflowX !== 'visible' || style.overflowY !== 'visible') {
+            const box = current.getBoundingClientRect();
+            if (box.width < 4 || box.height < 4) return false;
+        }
+        position = style.position;
+    }
+    return true;
 }
 
 /* ---------------------------------------------------------------- hinting */

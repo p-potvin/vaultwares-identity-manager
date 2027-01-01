@@ -25,6 +25,7 @@ type Entry = { version: string; item: VaultItem };
 export class OpenedItems {
     private entries = new Map<string, Entry>();
     private loading: Promise<void> | null = null;
+    private loadEpoch = 0;
     private saving: ReturnType<typeof setTimeout> | null = null;
 
     /** `masterKey` answers null while the vault is locked. */
@@ -32,18 +33,29 @@ export class OpenedItems {
 
     /** Brings back what an earlier run opened. Cheap once done. */
     load(): Promise<void> {
-        this.loading ??= (async () => {
+        if (this.loading) return this.loading;
+        const epoch = ++this.loadEpoch;
+        this.loading = (async () => {
             const key = await this.masterKey();
-            if (!key) { this.loading = null; return; }
+            if (!key || this.loadEpoch !== epoch) {
+                if (this.loadEpoch === epoch) this.loading = null;
+                return;
+            }
             const stored = (await localStore.get(KEY))[KEY] as { ciphertext: string; nonce: string } | undefined;
-            if (!stored) return;
+            if (!stored || this.loadEpoch !== epoch) return;
+            const currentKey = await this.masterKey();
+            if (!currentKey || this.loadEpoch !== epoch) return;
+            let plain: Uint8Array | null = null;
             try {
-                const plain = decrypt(fromBase64(stored.ciphertext), fromBase64(stored.nonce), key);
+                plain = decrypt(fromBase64(stored.ciphertext), fromBase64(stored.nonce), currentKey);
+                if (this.loadEpoch !== epoch) return;
                 for (const [id, entry] of Object.entries(JSON.parse(new TextDecoder().decode(plain)) as Record<string, Entry>)) {
                     if (!this.entries.has(id)) this.entries.set(id, entry);
                 }
             } catch {
                 // Sealed under an earlier master key: every item is opened anew.
+            } finally {
+                plain?.fill(0);
             }
         })();
         return this.loading;
@@ -81,6 +93,7 @@ export class OpenedItems {
 
     /** On lock: nothing opened stays in memory. The sealed block stays on disk. */
     clear(): void {
+        this.loadEpoch += 1;
         this.entries.clear();
         this.loading = null;
         if (this.saving) { clearTimeout(this.saving); this.saving = null; }

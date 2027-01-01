@@ -312,11 +312,14 @@ async function serviceRules() {
     const refused = async run => run().then(() => '', error => error.errorName);
 
     const main = await performCreate('https://vaultwares.ca', creation('vaultwares.ca', 'main', { credProps: true }), vault);
-    await performCreate('https://example.vaultwares.ca', creation('example.vaultwares.ca', 'example'), vault);
+    const subExample = await performCreate('https://example.vaultwares.ca', creation('example.vaultwares.ca', 'example'), vault);
     await performCreate('https://subdomain.vaultwares.ca', creation('subdomain.vaultwares.ca', 'subdomain'), vault);
 
     const names = async (origin, rpId) => (await ask(origin, { rpId })).accounts.map(account => account.userName).join();
     check('passkeys: a subdomain gets its own only', await names('https://example.vaultwares.ca') === 'example', await names('https://example.vaultwares.ca'));
+    check('passkeys: a sibling subdomain cannot probe or assert another subdomain\'s passkey via parent rpId + allowCredentials',
+        (await ask('https://subdomain.vaultwares.ca', { rpId: 'vaultwares.ca', allowCredentials: [{ type: 'public-key', id: subExample.id }] })).hasPasskey === false
+        && await refused(() => performGet('https://subdomain.vaultwares.ca', { challenge, rpId: 'vaultwares.ca', allowCredentials: [{ type: 'public-key', id: subExample.id }] }, vault, subExample.id)) === 'NotAllowedError');
     check('passkeys: the main domain gets its own only', await names('https://vaultwares.ca') === 'main');
     check('passkeys: a subdomain asking for the main domain gets that one', await names('https://example.vaultwares.ca', 'vaultwares.ca') === 'main');
     check('passkeys: told they work without a user name', main.clientExtensionResults.credProps?.rk === true);

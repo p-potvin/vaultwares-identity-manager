@@ -379,6 +379,9 @@ async function main() {
     check('dedupe: existing record flagged', marked[0].duplicateOfId === 'existing-1', marked[0].duplicateOfId);
     check('dedupe: new record not flagged', marked[1].duplicateOfId === undefined);
 
+    const twice = markDuplicates([...bitwarden.candidates, bitwarden.candidates[1]], existing);
+    check('dedupe: a row repeated in the file is flagged, the first is not', twice.at(-1).repeated === true && !twice[1].repeated);
+
     check('dedupe: a saved login without a 2FA key is completed', marked[0].fills?.totpSecret === 'JBSWY3DPEHPK3PXP' && !('password' in marked[0].fills), JSON.stringify(marked[0].fills));
 
     const spreadsheet = parseCsvExport('nom;url;courriel;utilisateur;motdepasse;notes\nBanque;https://b.example;ada@example.com;;"a;b";ok\n').candidates[0];

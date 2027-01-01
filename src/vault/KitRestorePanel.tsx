@@ -126,8 +126,8 @@ export function KitRestorePanel({ variant = 'console', onRestored }: {
             <button
                 type="button"
                 onClick={restore}
-                disabled={busy || !kitEncoded || !pin}
-                className="w-full py-2.5 bg-t-accent-fill text-t-ink rounded-xl text-sm font-medium hover:brightness-105 disabled:opacity-50 flex items-center justify-center gap-2"
+                disabled={busy || !kitEncoded || pin.trim().length < 4}
+                className="w-full py-2.5 bg-t-accent-fill text-t-on-accent rounded-xl text-sm font-medium hover:brightness-105 disabled:opacity-50 flex items-center justify-center gap-2"
             >
                 {busy && <Loader2 className="w-4 h-4 animate-spin" />}
                 {t('kitRestoreAction')}

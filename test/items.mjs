@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
 import { compile, checker } from './_compile.mjs';
 
-const { outDir, clean } = compile(['src/utils/items.ts', 'src/utils/opened-items.ts', 'src/crypto/kdf.ts'], '.vw-items-build');
+const { outDir, clean } = compile(['src/utils/items.ts', 'src/utils/opened-items.ts', 'src/crypto/kdf.ts', 'src/crypto/keychain.ts'], '.vw-items-build');
 const { check, finish } = checker();
 const load = path => import(pathToFileURL(join(outDir, path)));
 const disk = new Map();
@@ -128,6 +128,28 @@ try {
     const lockedItems = new OpenedItems(async () => master);
     await lockedItems.load();
     check('locked opens nothing', lockedItems.get(sealed('x')) === null);
+
+    // Lock racing with an in-flight load() must never populate plaintext entries.
+    master = new Uint8Array(32).fill(1);
+    const seedRace = new OpenedItems(async () => master);
+    seedRace.set(sealed('r'), make('RaceSecret', { password: 'race-password' }));
+    await seedRace.save();
+    seedRace.clear();
+    const racing = new OpenedItems(async () => master);
+    const loadPromise = racing.load();
+    master = null;
+    racing.clear();
+    await loadPromise;
+    check('locking while OpenedItems.load() is in flight leaves memory empty', racing.get(sealed('r')) === null);
+
+    /* a lock wipes the key, but never under work that is still using it */
+    const keychain = await load('crypto/keychain.js');
+    const unwrapped = new Uint8Array(32).fill(7);
+    await keychain.setCachedMasterKey(unwrapped);
+    const inUse = await keychain.getCachedMasterKey();
+    await keychain.setCachedMasterKey(null);
+    check('a lock leaves the key of work in progress intact', inUse.every(b => b === 7) && unwrapped.every(b => b === 7));
+    check('and the vault is locked', await keychain.getCachedMasterKey() === null);
 
     /* key derivation: a different answer here would lock people out */
     const salt = new Uint8Array(16).map((_, i) => i * 7);

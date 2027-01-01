@@ -6,9 +6,19 @@ import { DEFAULT_SETTINGS } from '../types';
 /**
  * Bootstraps this browser from the master password enrolled on vault-warden.
  *
- * Pulls the wrapped account key and sealed keychain, sets an optional local PIN
- * for quick unlock, and immediately syncs items down.
+ * Pulls the wrapped account key and sealed keychain, sets the local PIN that
+ * opens the vault from then on, and immediately syncs items down.
  */
+function originPatternFromUrl(rawUrl: string): string | null {
+    try {
+        const parsed = new URL(rawUrl.trim());
+        if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+        return `${parsed.origin}/*`;
+    } catch {
+        return null;
+    }
+}
+
 export function MasterPasswordRestorePanel({
     variant = 'console',
     onRestored,
@@ -40,13 +50,27 @@ export function MasterPasswordRestorePanel({
         : 'w-full px-3 py-2 bg-t-surface border border-t-line rounded-xl text-sm text-t-ink focus:outline-none focus:border-t-accent';
 
     const submit = async () => {
-        setBusy(true);
+        const cleanPin = pin.trim();
+        if (cleanPin.length < 4) {
+            setError(t('pinMinLengthError'));
+            return;
+        }
         setError('');
         const syncServerUrl = server.trim().replace(/\/$/, '') || DEFAULT_SETTINGS.syncServerUrl;
+        const pattern = originPatternFromUrl(syncServerUrl);
+        // Asked before anything is awaited: Firefox only shows the prompt straight
+        // from the click. Access already given is answered without a prompt.
+        const access = pattern ? chrome.permissions?.request?.({ origins: [pattern] }) : undefined;
+        setBusy(true);
+        try {
+            await access;
+        } catch {
+            // Not askable here; the restore below reports what it could not reach.
+        }
         await chrome.runtime.sendMessage({ type: 'SAVE_SETTINGS', payload: { syncServerUrl } });
         const resp = await chrome.runtime.sendMessage({
             type: 'BOOTSTRAP_FROM_MASTER_PASSWORD',
-            payload: { password, pin: pin.trim() || undefined },
+            payload: { password, pin: cleanPin },
         }) as {
             success: boolean;
             data?: { pulled?: number; foreign?: number; syncOk?: boolean; syncError?: string | null };
@@ -102,12 +126,12 @@ export function MasterPasswordRestorePanel({
                 </div>
             </div>
             <div>
-                <label className={labelClass}>{t('mpRestorePinOptionalLabel')}</label>
+                <label className={labelClass}>{t('mpRestorePinLabel')}</label>
                 <input
                     type="password"
                     value={pin}
                     onChange={(e) => { setPin(e.target.value); setError(''); }}
-                    onKeyDown={(e) => e.key === 'Enter' && password && submit()}
+                    onKeyDown={(e) => e.key === 'Enter' && password && pin.trim().length >= 4 && submit()}
                     placeholder="••••"
                     className={inputClass}
                 />
@@ -128,8 +152,8 @@ export function MasterPasswordRestorePanel({
             <button
                 type="button"
                 onClick={submit}
-                disabled={busy || !password}
-                className="w-full py-2.5 bg-t-accent-fill text-t-ink rounded-xl text-sm font-medium hover:brightness-105 disabled:opacity-50 flex items-center justify-center gap-2"
+                disabled={busy || !password || pin.trim().length < 4}
+                className="w-full py-2.5 bg-t-accent-fill text-t-on-accent rounded-xl text-sm font-medium hover:brightness-105 disabled:opacity-50 flex items-center justify-center gap-2"
             >
                 {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <KeyRound className="w-4 h-4" />}
                 {t('mpRestoreAction')}

@@ -47,7 +47,7 @@ export function EnrollPanel({ unlocked }: { unlocked: boolean }) {
         setBusy(false);
 
         if (!response?.success) {
-            setError(response?.error ?? 'Enrollment failed');
+            setError(response?.error ?? t('enrollFailed'));
             return;
         }
         setPassword('');
@@ -59,7 +59,7 @@ export function EnrollPanel({ unlocked }: { unlocked: boolean }) {
     if (!state) {
         return (
             <div className="vw-card p-5 flex items-center gap-2 text-xs text-t-dim">
-                <Loader2 className="w-4 h-4 animate-spin" /> Checking device status…
+                <Loader2 className="w-4 h-4 animate-spin" /> {t('enrollCheckingStatus')}
             </div>
         );
     }
@@ -70,20 +70,20 @@ export function EnrollPanel({ unlocked }: { unlocked: boolean }) {
     const enrollmentForm = !unlocked ? (
         <div className="flex items-center gap-2 px-3 py-2 rounded-xl border border-t-line bg-t-surface text-xs text-t-dim">
             <Lock className="w-4 h-4 flex-shrink-0" />
-            <span>Unlock the vault first — the key being wrapped only exists while it is open.</span>
+            <span>{t('enrollUnlockFirst')}</span>
         </div>
     ) : (
         <div className="space-y-3">
             <div>
                 <label className="block text-xs font-medium text-t-dim mb-1.5">
-                    Master password
+                    {t('mpRestorePasswordLabel')}
                 </label>
                 <div className="flex gap-2">
                     <input
                         type={reveal ? 'text' : 'password'}
                         value={password}
                         onChange={(e) => { setPassword(e.target.value); setError(''); }}
-                        placeholder={`At least ${MIN_MASTER_PASSWORD_LENGTH} characters`}
+                        placeholder={t('enrollPasswordPlaceholder', { n: String(MIN_MASTER_PASSWORD_LENGTH) })}
                         className="w-full px-3 py-2 bg-t-surface border border-t-line rounded-xl text-sm text-t-ink focus:outline-none focus:border-t-accent"
                     />
                     <button
@@ -95,14 +95,14 @@ export function EnrollPanel({ unlocked }: { unlocked: boolean }) {
                 </div>
                 {tooShort && (
                     <p className="text-[12px] text-t-warning mt-1">
-                        {password.length}/{MIN_MASTER_PASSWORD_LENGTH} characters
+                        {t('enrollCharactersCount', { count: String(password.length), min: String(MIN_MASTER_PASSWORD_LENGTH) })}
                     </p>
                 )}
             </div>
 
             <div>
                 <label className="block text-xs font-medium text-t-dim mb-1.5">
-                    Confirm
+                    {t('enrollConfirmLabel')}
                 </label>
                 <input
                     type={reveal ? 'text' : 'password'}
@@ -111,14 +111,12 @@ export function EnrollPanel({ unlocked }: { unlocked: boolean }) {
                     className="w-full px-3 py-2 bg-t-surface border border-t-line rounded-xl text-sm text-t-ink focus:outline-none focus:border-t-accent"
                 />
                 {mismatch && (
-                    <p className="text-[12px] text-t-warning mt-1">The two entries do not match.</p>
+                    <p className="text-[12px] text-t-warning mt-1">{t('enrollPasswordMismatch')}</p>
                 )}
             </div>
 
             <p className="text-[12px] text-t-dim leading-relaxed">
-                Your items are not re-encrypted — this wraps the existing key, so
-                nothing in the vault changes and a later password change will not
-                touch them either. There is no recovery if you forget it.
+                {t('enrollNoRecoveryNote')}
             </p>
 
             {error && (
@@ -134,8 +132,8 @@ export function EnrollPanel({ unlocked }: { unlocked: boolean }) {
                 className="w-full py-2.5 bg-t-accent-fill text-t-on-accent rounded-xl text-sm font-medium hover:brightness-105 disabled:opacity-50 flex items-center justify-center gap-2"
             >
                 {busy
-                    ? <><Loader2 className="w-4 h-4 animate-spin" /> Enrolling…</>
-                    : 'Set master password'}
+                    ? <><Loader2 className="w-4 h-4 animate-spin" /> {t('enrollBusy')}</>
+                    : t('enrollSetAction')}
             </button>
         </div>
     );
@@ -144,27 +142,21 @@ export function EnrollPanel({ unlocked }: { unlocked: boolean }) {
         <div className="vw-card p-5">
             <div className="flex items-center gap-2 mb-1">
                 <Smartphone className="w-4 h-4 text-t-accent" />
-                <h3 className="text-sm font-semibold text-t-ink">Other devices</h3>
+                <h3 className="text-sm font-semibold text-t-ink">{t('enrollOtherDevicesTitle')}</h3>
             </div>
             <p className="text-xs text-t-dim mb-4">{describeEnrollment(state)}</p>
 
             {!reachable && (
                 <div className="flex items-start gap-2 mb-4 px-3 py-2 rounded-xl border border-t-line bg-t-surface text-xs text-t-warning">
                     <AlertCircle className="w-4 h-4 flex-shrink-0 mt-px" />
-                    <span>
-                        vault-warden is unreachable, so this shows local state only. Check the
-                        sync server address in Settings and that the host is on your tailnet.
-                    </span>
+                    <span>{t('enrollUnreachableNote')}</span>
                 </div>
             )}
 
             {state.status === 'enrolled' && (
                 <div className="flex items-start gap-2 px-3 py-2 rounded-xl border border-t-line bg-t-raised text-xs text-t-online">
                     <Check className="w-4 h-4 flex-shrink-0 mt-px" />
-                    <span>
-                        On another device, open the vault and choose “I already have a master
-                        password”. Your PIN stays local to this browser.
-                    </span>
+                    <span>{t('enrollHowToConnectOther')}</span>
                 </div>
             )}
 
@@ -198,7 +190,7 @@ export function EnrollPanel({ unlocked }: { unlocked: boolean }) {
             )}
 
             {done && state.status === 'enrolled' && (
-                <p className="text-[12px] text-t-online mt-3">Master password set.</p>
+                <p className="text-[12px] text-t-online mt-3">{t('enrollDoneToast')}</p>
             )}
         </div>
     );

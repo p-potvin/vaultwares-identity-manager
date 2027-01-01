@@ -95,7 +95,7 @@ export function Browser({ vault, scope, pageItems, pageHost, pageUrl, onAutofill
 
     // Pick up where a closed popup left off.
     useEffect(() => {
-        if (!loaded || request?.create) return;
+        if (!loaded || request?.create || request?.open) return;
         void savedDraft().then(draft => {
             if (!draft) return;
             const item = draft.itemId ? items.find(other => other.id === draft.itemId) : undefined;

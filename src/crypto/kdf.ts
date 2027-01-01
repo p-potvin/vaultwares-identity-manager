@@ -17,7 +17,11 @@ export function deriveKeyFromPin(pin: string, salt: Uint8Array): Uint8Array {
         dkLen: KEY_SIZE,
     };
     const pinBytes = new TextEncoder().encode(pin);
-    return argon2id(pinBytes, salt, params);
+    try {
+        return argon2id(pinBytes, salt, params);
+    } finally {
+        pinBytes.fill(0);
+    }
 }
 
 /**
@@ -27,13 +31,16 @@ export function deriveKeyFromPin(pin: string, salt: Uint8Array): Uint8Array {
  * falls back to the script version: same key, just slower.
  */
 export async function deriveKeyFromPinFast(pin: string, salt: Uint8Array): Promise<Uint8Array> {
+    const pinBytes = new TextEncoder().encode(pin);
     try {
         return await argon2idWasm({
-            password: new TextEncoder().encode(pin), salt,
+            password: pinBytes, salt,
             iterations: 3, memorySize: 65536, parallelism: 1, hashLength: KEY_SIZE, outputType: 'binary',
         });
     } catch {
         return deriveKeyFromPin(pin, salt);
+    } finally {
+        pinBytes.fill(0);
     }
 }
 

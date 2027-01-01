@@ -49,7 +49,9 @@ function startDraft({ kind, item, url, folder, password }: EditorStart): Draft {
         notes: (kind === 'note' && item?.itemType === 'note' ? data.text : data.notes) ?? '',
         holderName: data.holderName ?? '',
         cardNumber: data.cardNumber ?? '',
-        expiry: data.expiryMonth || data.expiryYear ? `${data.expiryMonth ?? ''}/${(data.expiryYear ?? '').slice(-2)}` : '',
+        expiry: data.expiryMonth || data.expiryYear
+            ? `${data.expiryMonth ? data.expiryMonth.padStart(2, '0') : ''}/${(data.expiryYear ?? '').slice(-2)}`
+            : '',
         cvv: data.cvv ?? '',
         fullName: data.fullName ?? '',
         street: data.street ?? '',
@@ -94,10 +96,14 @@ function finishDraft(draft: Draft, original?: VaultItem): { itemType: ItemType; 
             if (!metadata.label) metadata.label = getHost(sites[0] ?? '');
             break;
         }
-        case 'note':
-            data = itemType === 'note' ? { ...base, text: draft.notes } : { ...base, notes: draft.notes };
+        case 'note': {
+            // Older versions kept notes in a login; saving one makes it a real
+            // note, so emptying its text does not turn it back into a login.
+            itemType = 'note';
+            data = { ...(original?.itemType === 'note' ? base : {}), text: draft.notes };
             if (!metadata.label) metadata.label = draft.notes.trim().split('\n')[0].slice(0, 60);
             break;
+        }
         case 'card': {
             const [month = '', year = ''] = draft.expiry.split('/').map(part => part.trim());
             data = {
@@ -235,7 +241,7 @@ export function ItemEditor({ start, folders, identifiers, settings, onSettings, 
         setSaving(true);
         const { itemType, data, metadata } = finishDraft(draft, start.item);
         const reply = start.item
-            ? await send<VaultItem>('UPDATE_ITEM', { id: start.item.id, data, metadata })
+            ? await send<VaultItem>('UPDATE_ITEM', { id: start.item.id, itemType, data, metadata })
             : await send<VaultItem>('CREATE_ITEM', { itemType, data, metadata });
         setSaving(false);
         if (!reply.success || !reply.data) { toast(reply.error ?? t('popupCouldNotSave'), { bad: true }); return; }

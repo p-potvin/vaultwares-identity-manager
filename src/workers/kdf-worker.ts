@@ -16,13 +16,16 @@ interface DeriveErr { id: number; error: string }
 
 const scope = self as unknown as {
     onmessage: ((e: MessageEvent<DeriveRequest>) => void) | null;
-    postMessage: (msg: DeriveOk | DeriveErr) => void;
+    postMessage: (msg: DeriveOk | DeriveErr, transfer?: Transferable[]) => void;
 };
 
 scope.onmessage = async (e) => {
     const { id, pin, salt } = e.data;
     try {
-        scope.postMessage({ id, key: await deriveKeyFromPinFast(pin, salt) });
+        const raw = await deriveKeyFromPinFast(pin, salt);
+        const key = new Uint8Array(raw);
+        raw.fill(0);
+        scope.postMessage({ id, key }, [key.buffer]);
     } catch (err) {
         scope.postMessage({ id, error: (err as Error).message });
     }

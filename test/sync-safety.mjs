@@ -36,7 +36,16 @@ globalThis.fetch = async (url, init = {}) => {
         requests.push({ kind: 'push', items });
         for (const entry of items) {
             const stored = server.get(entry.id);
-            if (entry.deletedAt) { if (stored) stored.deletedAt = new Date().toISOString(); continue; }
+            if (entry.deletedAt) {
+                if (stored) {
+                    const storedUpdated = stored.envelope?.updatedAt ? Date.parse(stored.envelope.updatedAt) : 0;
+                    const incomingDeleted = Date.parse(entry.deletedAt);
+                    if (!Number.isFinite(incomingDeleted) || incomingDeleted > storedUpdated) {
+                        stored.deletedAt = entry.deletedAt;
+                    }
+                }
+                continue;
+            }
             const newest = [stored?.envelope?.updatedAt, stored?.deletedAt].filter(Boolean).map(d => Date.parse(d));
             if (newest.some(d => d >= Date.parse(entry.envelope.updatedAt))) continue;
             server.set(entry.id, { id: entry.id, envelope: entry.envelope, deletedAt: null });
@@ -160,6 +169,33 @@ try {
     check('an offline sync reports the failure', failed.failed > 0);
     await sync.processQueue();
     check('and the item is sent once back online', server.has('z'));
+
+    // 10. An offline deletion carries its actual deletion time, so a newer edit elsewhere wins.
+    await reset();
+    const tEarly = Date.parse('2026-01-01T10:00:00.000Z');
+    await add(seal('lww', 'v1', tEarly));
+    await sync.processQueue();
+    await store.deleteEncryptedItem('lww');
+    await sync.enqueueDelete('lww');
+    // Force queued deletion timestamp before the remote edit timestamp.
+    const queued = await local.get('vw_sync_queue');
+    queued.vw_sync_queue[0].createdAt = '2026-01-01T10:05:00.000Z';
+    await local.set(queued);
+    // Meanwhile another device updates the item at 10:30.
+    server.set('lww', { id: 'lww', envelope: seal('lww', 'newer-from-phone', Date.parse('2026-01-01T10:30:00.000Z')).envelope, deletedAt: null });
+    await sync.processQueue();
+    check('an older offline deletion does not destroy a newer edit from another device',
+        (await labels()).includes('newer-from-phone') && server.get('lww')?.deletedAt === null, await labels());
+
+    // 11. The edit came from a device whose clock is ahead; the deletion still counts.
+    await reset();
+    const ahead = seal('ahead', 'from-the-future', Date.now() + 3_600_000);
+    await add(ahead);
+    await sync.processQueue();
+    await store.deleteEncryptedItem('ahead');
+    await sync.enqueueDelete('ahead', ahead.envelope.updatedAt);
+    await sync.processQueue();
+    check('deleting an item edited by a device with a fast clock sticks', !!server.get('ahead')?.deletedAt && (await labels()).length === 0);
 } finally {
     clean();
 }

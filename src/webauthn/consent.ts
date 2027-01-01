@@ -390,7 +390,8 @@ export function requestConsent(request: ConsentRequest): Promise<ConsentDecision
                         go.textContent = '→';
 
                         button.append(avatar, who, go);
-                        button.addEventListener('click', () => {
+                        button.addEventListener('click', event => {
+                            if (!event.isTrusted || performance.now() < armedAt) return;
                             selectedCredentialId = account.credentialId;
                             settle({ action: 'approve', credentialId: account.credentialId });
                         });
@@ -449,8 +450,10 @@ export function requestConsent(request: ConsentRequest): Promise<ConsentDecision
                     ? t('passkeyApproveCreate')
                     : t('passkeyApproveGet');
                 approve.disabled = request.kind === 'get' && !hasAccounts;
-                approve.addEventListener('click', () =>
-                    settle({ action: 'approve', credentialId: selectedCredentialId }));
+                approve.addEventListener('click', event => {
+                    if (!event.isTrusted || performance.now() < armedAt) return;
+                    settle({ action: 'approve', credentialId: selectedCredentialId });
+                });
                 actions.appendChild(approve);
             }
 
@@ -467,10 +470,12 @@ export function requestConsent(request: ConsentRequest): Promise<ConsentDecision
             actions.append(fallback, cancel);
             card.appendChild(actions);
 
+            armedAt = performance.now() + 400;
             const firstAccount = card.querySelector<HTMLElement>('.account');
             (approve && !approve.disabled ? approve : firstAccount ?? fallback).focus();
         };
 
+        let armedAt = performance.now() + 400;
         activeConsent = () => settle({ action: 'cancel' });
         // On the page before it is drawn: a button that is not cannot take the focus.
         mountSurface(host);

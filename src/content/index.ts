@@ -84,6 +84,7 @@ let forms: DetectedForm[] = [];
 const wiredFields = new WeakSet<HTMLInputElement>();
 const passkeyOpeners = new WeakMap<Element, () => void>();
 let iconIntroduced = false;
+let userInteracted = false;
 /** Code boxes already answered, so closing the prompt is not undone by the next scan. */
 const codeOffered = new WeakSet<HTMLInputElement>();
 
@@ -481,6 +482,10 @@ function wireForm(form: DetectedForm): void {
  * both without needing per-site rules.
  */
 function wireGlobalSubmitFallback(): void {
+    document.addEventListener('input', event => {
+        if (event.isTrusted) userInteracted = true;
+    }, true);
+
     document.addEventListener('click', event => {
         const target = event.target as HTMLElement | null;
         const button = target?.closest('button, input[type=submit], [role=button]');
@@ -510,7 +515,7 @@ function wireGlobalSubmitFallback(): void {
      * queued here.
      */
     window.addEventListener('pagehide', () => {
-        if (!settings?.savePromptEnabled) return;
+        if (!settings?.savePromptEnabled || !userInteracted || window.top !== window) return;
         for (const form of forms) {
             if (form.kind === 'payment') continue;
             offerToSave(form);
@@ -601,16 +606,22 @@ if (document.readyState === 'loading') {
 /* ------------------------------------------------- popup-triggered autofill */
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-    if (message.type !== 'AUTOFILL' || !message.item) return false;
-    const item = message.item as VaultItem;
-    const data = fillDataForItem(item);
+    if (message.type === 'HAS_PAYMENT_FORM') {
+        forms = detectForms();
+        sendResponse({ hasPayment: forms.some(candidate => candidate.kind === 'payment' && candidate.fields.length > 0) });
+        return true;
+    }
+    if (message.type !== 'AUTOFILL' || (!message.fields && !message.item)) return false;
+    const itemType = (message.itemType as string | undefined) ?? (message.item as VaultItem | undefined)?.itemType ?? '';
+    const data = (message.fields as Partial<Record<FieldRole, string>> | undefined)
+        ?? fillDataForItem(message.item as VaultItem);
     forms = detectForms();
     // The form this kind of item belongs in. Never "the first one found": that
     // put a login into whatever newsletter box came first.
     const order: Record<string, DetectedForm['kind'][]> = {
         login: ['login', 'code', 'changePassword', 'signup'], totp: ['code', 'login'], card: ['payment'], address: ['address', 'signup', 'payment'],
     };
-    for (const kind of order[item.itemType] ?? []) {
+    for (const kind of order[itemType] ?? []) {
         for (const form of forms.filter(candidate => candidate.kind === kind)) {
             if (kind === 'code') {
                 const field = form.fields.find(candidate => candidate.role === 'totp');

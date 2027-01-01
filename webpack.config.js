@@ -52,16 +52,22 @@ module.exports = {
             template: './src/popup/index.html',
             filename: 'popup.html',
             chunks: ['popup'],
+            templateParameters: { version },
+            minify: { collapseWhitespace: true, removeComments: false },
         }),
         new HtmlWebpackPlugin({
             template: './src/vault/index.html',
             filename: 'vault.html',
             chunks: ['vault'],
+            templateParameters: { version },
+            minify: { collapseWhitespace: true, removeComments: false },
         }),
         new HtmlWebpackPlugin({
             template: './src/onboarding/index.html',
             filename: 'onboarding.html',
             chunks: ['onboarding'],
+            templateParameters: { version },
+            minify: { collapseWhitespace: true, removeComments: false },
         }),
         new CopyWebpackPlugin({
             patterns: [

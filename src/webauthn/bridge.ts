@@ -97,20 +97,37 @@ function waitForUnlock(deadline: number): Promise<boolean> {
 /** Requests the page is still waiting on, with what to undo if it stops. */
 const inFlight = new Map<string, () => void>();
 
+/** True only when this frame and every ancestor up to `window.top` share one origin (WebAuthn §5.1.3). */
+function sameOriginWithAncestors(): boolean {
+    try {
+        let current: Window = window;
+        while (current !== window.top && current.parent && current.parent !== current) {
+            if (current.parent.location.origin !== window.location.origin) return false;
+            current = current.parent;
+        }
+        return window.top!.location.origin === window.location.origin;
+    } catch {
+        return false;
+    }
+}
+
 /** A frame from another site may only do this where the page around it allows it. */
 function frameMayAsk(kind: 'create' | 'get'): boolean {
-    try {
-        if (window.top!.location.origin === window.location.origin) return true;
-    } catch { /* another site's page around us */ }
-    const policy = (document as Document & { featurePolicy?: { allowsFeature(name: string): boolean } }).featurePolicy;
+    if (sameOriginWithAncestors()) return true;
+    const doc = document as Document & {
+        permissionsPolicy?: { allowsFeature(name: string): boolean };
+        featurePolicy?: { allowsFeature(name: string): boolean };
+    };
+    const policy = doc.permissionsPolicy ?? doc.featurePolicy;
     return policy?.allowsFeature(`publickey-credentials-${kind}`) ?? false;
 }
 
 async function complete(request: PageRequest, credentialId?: string): Promise<void> {
     const { requestId, kind } = request;
+    const ancestorCrossOrigin = !sameOriginWithAncestors();
     const result = await sendToBackground<SerializedAttestationResponse | SerializedAssertionResponse>(
         kind === 'create' ? 'WEBAUTHN_CREATE' : 'WEBAUTHN_GET',
-        { options: request.options as SerializedCreationOptions & SerializedRequestOptions, credentialId },
+        { options: request.options as SerializedCreationOptions & SerializedRequestOptions, credentialId, crossOrigin: ancestorCrossOrigin },
     );
     if (!inFlight.delete(requestId)) return;
     if (!result.success || !result.data) {

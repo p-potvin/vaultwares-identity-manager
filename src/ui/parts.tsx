@@ -170,6 +170,7 @@ export function MenuButton({ entries, trigger, align = 'right', label }: {
 
     const onKeyDown = (event: React.KeyboardEvent) => {
         if (!open) return;
+        if (event.key === 'Tab') { setOpen(false); return; }
         if (event.key === 'Escape') { event.stopPropagation(); event.preventDefault(); setOpen(false); root.current?.querySelector<HTMLElement>('button')?.focus(); return; }
         const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
         if (!step) return;

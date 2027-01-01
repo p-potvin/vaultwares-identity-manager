@@ -1,7 +1,7 @@
 import { generateKemKeyPair, generateSigKeyPair, toBase64, fromBase64 } from './pqc';
 import { generateSymmetricKey, encrypt, decrypt } from './symmetric';
 import { generateSalt, saltToBase64, saltFromBase64 } from './kdf';
-import { deriveKeyFromPinAsync } from './kdf-async';
+import { deriveKeyFromPinAsync, terminateKdfWorker } from './kdf-async';
 import type { KeychainState, EncBlob } from '../types';
 import { localStore, sessionStore } from '../platform/store';
 
@@ -57,12 +57,19 @@ export async function initKeychain(): Promise<{
 export async function wrapAndStoreMasterKey(masterKey: Uint8Array, pin: string): Promise<void> {
     const salt = generateSalt();
     const derivedKey = await deriveKeyFromPinAsync(pin, salt);
-    const { ciphertext, nonce } = encrypt(masterKey, derivedKey);
+    try {
+        const { ciphertext, nonce } = encrypt(masterKey, derivedKey);
+        await localStore.set({
+            [WRAPPED_MASTER_KEY_KEY]: { ciphertext: toBase64(ciphertext), nonce: toBase64(nonce) },
+            [SALT_KEY]: saltToBase64(salt),
+        });
+    } finally {
+        derivedKey.fill(0);
+    }
+}
 
-    await localStore.set({
-        [WRAPPED_MASTER_KEY_KEY]: { ciphertext: toBase64(ciphertext), nonce: toBase64(nonce) },
-        [SALT_KEY]: saltToBase64(salt),
-    });
+export async function clearWrappedMasterKey(): Promise<void> {
+    await localStore.remove([WRAPPED_MASTER_KEY_KEY, SALT_KEY]);
 }
 
 export async function unwrapMasterKey(pin: string): Promise<Uint8Array | null> {
@@ -76,6 +83,8 @@ export async function unwrapMasterKey(pin: string): Promise<Uint8Array | null> {
         return openEncBlob(wrapped, derivedKey);
     } catch {
         return null; // wrong PIN
+    } finally {
+        derivedKey.fill(0);
     }
 }
 
@@ -181,13 +190,17 @@ export async function setLockDeadline(at: number | null): Promise<void> {
 
 function clearCachedKeyState(): void {
     const wasUnlocked = cachedMasterKey !== null;
+    cachedMasterKey?.fill(0);
     cachedMasterKey = null;
     lockAt = null;
+    terminateKdfWorker();
     if (wasUnlocked) for (const listener of lockListeners) listener();
 }
 
 export async function setCachedMasterKey(key: Uint8Array | null): Promise<void> {
-    if (key) cachedMasterKey = key;
+    // A copy, like the one handed out below: a lock wipes the buffer held here,
+    // and work still using its own must not end up sealing with zeros.
+    if (key) cachedMasterKey = key.slice();
     else clearCachedKeyState();
     if (key) {
         try {
@@ -215,7 +228,7 @@ export async function getCachedMasterKey(): Promise<Uint8Array | null> {
             await setCachedMasterKey(null);
             return null;
         }
-        return cachedMasterKey;
+        return cachedMasterKey.slice();
     }
     try {
         const result = await sessionStore.get([SESSION_KEY, LOCK_AT_KEY]);
@@ -229,7 +242,7 @@ export async function getCachedMasterKey(): Promise<Uint8Array | null> {
             }
             cachedMasterKey = fromBase64(stored);
             lockAt = typeof storedLockAt === 'number' ? storedLockAt : null;
-            return cachedMasterKey;
+            return cachedMasterKey.slice();
         }
     } catch (e) {
         console.error('keychain: session store read failed:', e);

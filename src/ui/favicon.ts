@@ -15,12 +15,12 @@ function address(host: string): string {
     return `${chrome.runtime.getURL('/_favicon/')}?pageUrl=${encodeURIComponent(`https://${host}/`)}&size=32`;
 }
 
-async function read(host: string): Promise<{ url: string; bytes: string }> {
+async function read(host: string): Promise<{ blob: Blob; bytes: string }> {
     const response = await fetch(address(host));
     if (!response.ok) throw new Error('no icon');
     const blob = await response.blob();
     const bytes = new Uint8Array(await blob.arrayBuffer());
-    return { url: URL.createObjectURL(blob), bytes: bytes.join() };
+    return { blob, bytes: bytes.join() };
 }
 
 function siteIcon(host: string): Promise<string | null> {
@@ -31,7 +31,7 @@ function siteIcon(host: string): Promise<string | null> {
                 // An unknown site gets a grey globe; ours is the better stand-in.
                 blank ??= read('nothing.invalid').then(icon => icon.bytes);
                 const icon = await read(host);
-                return icon.bytes === await blank ? null : icon.url;
+                return icon.bytes === await blank ? null : URL.createObjectURL(icon.blob);
             } catch {
                 return null;
             }

@@ -10,6 +10,7 @@
  * not something you can undo.
  */
 
+import { t } from '../i18n/strings';
 import type { ItemType, LoginItem, CardItem, AddressItem, CustomField, NoteItem, TotpItem, PasskeyItem, VaultItem, VaultItemData, VaultItemMetadata } from '../types';
 import { getHost, normalizeStoredUrl } from './domain';
 import { kindOf, noteText } from './items';
@@ -24,6 +25,8 @@ export interface ImportCandidate {
     metadata: VaultItemMetadata;
     /** Set when an existing vault item looks like the same record. */
     duplicateOfId?: string;
+    /** Set when an earlier row of the same file is identical. */
+    repeated?: boolean;
     /** What the record has and that saved login lacks, such as its 2FA key. */
     fills?: Partial<LoginItem>;
 }
@@ -62,13 +65,16 @@ export async function extractZipFiles(buffer: ArrayBuffer | Uint8Array): Promise
     }
 
     if (eocdOffset === -1) {
-        throw new Error('Invalid ZIP archive: End of Central Directory signature not found.');
+        throw new Error(t('importBadZip'));
     }
 
     const cdOffset = view.getUint32(eocdOffset + 16, true);
     const totalEntries = view.getUint16(eocdOffset + 10, true);
     const decoder = new TextDecoder('utf-8');
     const files: Record<string, ExtractedZipEntry> = {};
+
+    const MAX_ZIP_UNCOMPRESSED_BYTES = 64 * 1024 * 1024;
+    let totalUncompressed = 0;
 
     let pos = cdOffset;
     for (let entryIndex = 0; entryIndex < totalEntries; entryIndex++) {
@@ -85,6 +91,12 @@ export async function extractZipFiles(buffer: ArrayBuffer | Uint8Array): Promise
 
         const name = decoder.decode(bytes.subarray(pos + 46, pos + 46 + nameLen));
 
+        // Skip attachment blobs and directories; import parsers only inspect metadata files.
+        if (!/\.(json|csv|tsv|txt|pgp)$/i.test(name)) {
+            pos += 46 + nameLen + extraLen + commentLen;
+            continue;
+        }
+
         if (localHeaderOffset + 30 <= bytes.length) {
             const localNameLen = view.getUint16(localHeaderOffset + 26, true);
             const localExtraLen = view.getUint16(localHeaderOffset + 28, true);
@@ -93,10 +105,14 @@ export async function extractZipFiles(buffer: ArrayBuffer | Uint8Array): Promise
 
             let uncompressedBytes: Uint8Array;
             if (compMethod === 0) {
+                totalUncompressed += compressedData.length;
+                if (totalUncompressed > MAX_ZIP_UNCOMPRESSED_BYTES) {
+                    throw new Error(t('importZipTooBig'));
+                }
                 uncompressedBytes = compressedData;
             } else if (compMethod === 8) {
                 if (typeof DecompressionStream === 'undefined') {
-                    throw new Error('DecompressionStream is not supported in this runtime.');
+                    throw new Error(t('importZipUnsupported'));
                 }
                 const ds = new DecompressionStream('deflate-raw');
                 const writer = ds.writable.getWriter();
@@ -108,7 +124,14 @@ export async function extractZipFiles(buffer: ArrayBuffer | Uint8Array): Promise
                 while (true) {
                     const { done, value } = await reader.read();
                     if (done) break;
-                    if (value) chunks.push(value);
+                    if (value) {
+                        totalUncompressed += value.length;
+                        if (totalUncompressed > MAX_ZIP_UNCOMPRESSED_BYTES) {
+                            await reader.cancel();
+                            throw new Error(t('importZipTooBig'));
+                        }
+                        chunks.push(value);
+                    }
                 }
 
                 const totalLength = chunks.reduce((acc, c) => acc + c.length, 0);
@@ -119,7 +142,7 @@ export async function extractZipFiles(buffer: ArrayBuffer | Uint8Array): Promise
                     writePos += chunk.length;
                 }
             } else {
-                throw new Error(`Unsupported ZIP compression method: ${compMethod}`);
+                throw new Error(t('importZipUnsupported'));
             }
 
             files[name] = {
@@ -626,12 +649,12 @@ export function parseProtonJson(text: string): ParsedImport {
     try {
         parsed = JSON.parse(text);
     } catch (e) {
-        throw new Error(`Not valid JSON: ${(e as Error).message}`);
+        throw new Error(t('importBadJson'));
     }
 
     const vaults = parsed.vaults ?? {};
     if (Object.keys(vaults).length === 0) {
-        throw new Error('No "vaults" object found — is this a Proton Pass export?');
+        throw new Error(t('importNoVaults'));
     }
 
     for (const vault of Object.values(vaults)) {
@@ -719,7 +742,8 @@ export function parseProtonJson(text: string): ParsedImport {
                     break;
                 }
                 case 'creditCard': {
-                    const [month = '', year = ''] = (content.expirationDate ?? '').split(/[-/]/);
+                    const [rawMonth = '', year = ''] = (content.expirationDate ?? '').split(/[-/]/);
+                    const month = rawMonth.trim() ? rawMonth.trim().padStart(2, '0') : '';
                     if (content.pin) customFields.push({ name: 'PIN', value: content.pin, type: 'hidden' });
                     const card: CardItem = {
                         holderName: content.cardholderName ?? '',
@@ -941,7 +965,7 @@ const GENERIC_LAYOUT: CsvLayout = {
 export function parseCsvExport(text: string): ParsedImport {
     const rows = parseCsv(text);
     if (rows.length < 2) {
-        throw new Error('The file has no data rows.');
+        throw new Error(t('importNoRows'));
     }
 
     const headers = rows[0];
@@ -955,7 +979,7 @@ export function parseCsvExport(text: string): ParsedImport {
     };
 
     if (layout === GENERIC_LAYOUT && headerIndex(headers, 'password', 'pass', 'motdepasse') < 0) {
-        throw new Error('No password column found. Supported: Proton Pass (.zip/.json/.csv), Bitwarden, Chrome, LastPass, 1Password CSV.');
+        throw new Error(t('importNoPasswordColumn'));
     }
 
     for (let i = 1; i < rows.length; i++) {
@@ -1031,7 +1055,7 @@ export async function parseImportInput(
             return parseCsvExport(csvEntry.text());
         }
 
-        throw new Error('No "data.json" or ".csv" file found inside the ZIP archive.');
+        throw new Error(t('importZipEmpty'));
     }
 
     const text = new TextDecoder('utf-8').decode(bytes);
@@ -1052,6 +1076,9 @@ function missingFrom(saved: LoginItem, incoming: LoginItem): Partial<LoginItem> 
 /**
  * Flags candidates that already exist, comparing host plus identifier for
  * logins, credentialId for passkeys, and the content for the rest.
+ *
+ * A row repeated inside the file is flagged as `repeated`: the one
+ * it repeats is not saved yet, so there is no ID to point at.
  *
  * Marked rather than dropped: re-importing after adding entries by hand is
  * normal, and the user should see what will be skipped before it happens.
@@ -1092,7 +1119,11 @@ export function markDuplicates(
         }
     }
 
+    const inFile = new Set<string>();
     return candidates.map(candidate => {
+        const exact = `${candidate.itemType}|${JSON.stringify(candidate.data)}|${candidate.itemType === 'login' ? '' : candidate.metadata.label}`;
+        if (inFile.has(exact)) return { ...candidate, repeated: true };
+        inFile.add(exact);
         const same = seenContents.get(contentKey(candidate));
         if (same) return { ...candidate, duplicateOfId: same };
         if (candidate.itemType === 'login') {

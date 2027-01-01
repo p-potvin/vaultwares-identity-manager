@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import type { VaultItem, LoginItem, CardItem, AddressItem, TotpItem, PasskeyItem, NoteItem } from '../types';
 import { loginIdentifier } from '../types';
+import { t } from '../i18n/strings';
 import { getInitials } from '../utils/domain';
 import { readTotp, generateTotpCode, getTotpRemainingSeconds } from '../utils/totp';
 import { probeAccount, deriveMasterKey, openVault, searchItems, type AccountState, type UnlockedVault } from './session';
@@ -50,8 +51,8 @@ function StatusBanner({ state, onDismiss }: { state: ClipboardState; onDismiss: 
         ? (state.secondsLeft >= 60 ? `${Math.ceil(state.secondsLeft / 60)} min` : `${state.secondsLeft}s`)
         : '';
     const text =
-        state.status === 'copied' ? `${state.label} copied — clears in ${remaining}`
-        : state.status === 'cleared' ? 'Clipboard cleared'
+        state.status === 'copied' ? t('mobileCopied', { label: state.label, time: remaining })
+        : state.status === 'cleared' ? t('mobileClipboardCleared')
         : state.detail;
 
     return (
@@ -83,15 +84,15 @@ function InstallHint() {
     return (
         <div className="vw-install-hint">
             <p>
-                Add this to your Home Screen — tap <Share size={14} aria-label="Share" /> then
-                {' '}<Plus size={14} aria-label="Add" /> <strong>Add to Home Screen</strong>.
-                Safari clears the offline copy after about a week otherwise.
+                {t('mobileInstallTap')} <Share size={14} aria-label={t('mobileShare')} /> {t('mobileInstallThen')}
+                {' '}<Plus size={14} aria-label={t('mobileAdd')} /> <strong>{t('mobileInstallAdd')}</strong>.
+                {' '}{t('mobileInstallWhy')}
             </p>
             <button
                 type="button"
                 onClick={() => { localStorage.setItem('vw_install_hint', 'off'); setDismissed(true); }}
             >
-                Don&apos;t show again
+                {t('mobileInstallDismiss')}
             </button>
         </div>
     );
@@ -116,14 +117,11 @@ function UnlockScreen({
         return (
             <div className="vw-gate">
                 <WifiOff size={40} />
-                <h1>Can&apos;t reach the vault</h1>
-                <p>
-                    vault-warden answers only on the tailnet. Check that Tailscale is
-                    connected on this phone, then try again.
-                </p>
+                <h1>{t('mobileUnreachableTitle')}</h1>
+                <p>{t('mobileUnreachableBody')}</p>
                 <p className="vw-detail">{account.detail}</p>
                 <button type="button" className="vw-primary" onClick={onRetryProbe}>
-                    <RefreshCw size={16} /> Try again
+                    <RefreshCw size={16} /> {t('mobileTryAgain')}
                 </button>
             </div>
         );
@@ -133,14 +131,10 @@ function UnlockScreen({
         return (
             <div className="vw-gate">
                 <KeyRound size={40} />
-                <h1>No master password yet</h1>
-                <p>
-                    This phone opens the vault with a master password, and none has been set.
-                    Open the extension on your computer and finish enrollment there first —
-                    it is the only device that currently holds the keys.
-                </p>
+                <h1>{t('mobileNotEnrolledTitle')}</h1>
+                <p>{t('mobileNotEnrolledBody')}</p>
                 <button type="button" className="vw-primary" onClick={onRetryProbe}>
-                    <RefreshCw size={16} /> Check again
+                    <RefreshCw size={16} /> {t('mobileCheckAgain')}
                 </button>
             </div>
         );
@@ -160,7 +154,7 @@ function UnlockScreen({
         try {
             const masterKey = deriveMasterKey(account.accountKey, password);
             if (!masterKey) {
-                setError('That password does not open this vault.');
+                setError(t('mobileWrongPassword'));
                 return;
             }
             const vault = await openVault(account.identityVaultId, masterKey);
@@ -177,7 +171,7 @@ function UnlockScreen({
         <form className="vw-gate" onSubmit={submit} method="post" action="#">
             <Lock size={40} />
             <h1>VaultWares</h1>
-            <p>Unlocking as <strong>{account.login}</strong></p>
+            <p>{t('mobileUnlockingAs')} <strong>{account.login}</strong></p>
 
             {/*
               * Present so iOS Password AutoFill has something to associate a
@@ -196,7 +190,7 @@ function UnlockScreen({
                 autoComplete="username"
                 value={account.login}
                 readOnly
-                aria-label="Account"
+                aria-label={t('mobileAccount')}
                 className="vw-account-field"
                 tabIndex={-1}
             />
@@ -209,7 +203,7 @@ function UnlockScreen({
                 autoCapitalize="none"
                 autoCorrect="off"
                 spellCheck={false}
-                placeholder="Master password"
+                placeholder={t('mpRestorePasswordLabel')}
                 value={password}
                 onChange={e => setPassword(e.target.value)}
                 disabled={busy}
@@ -218,10 +212,10 @@ function UnlockScreen({
             />
             {error && <p className="vw-error" role="alert">{error}</p>}
             <button type="submit" className="vw-primary" disabled={busy || !password}>
-                {busy ? 'Deriving key…' : 'Unlock'}
+                {busy ? t('mobileDeriving') : t('mobileUnlock')}
             </button>
             <p className="vw-detail">
-                Argon2id runs on this phone; the password never leaves it.
+                {t('mobileArgonNote')}
             </p>
         </form>
     );
@@ -237,7 +231,7 @@ function itemSubtitle(item: VaultItem): string {
             return `•••• ${card.cardNumber.slice(-4)}`;
         }
         case 'address': return (item.data as AddressItem).city;
-        case 'totp': return (item.data as TotpItem).issuer ?? 'Authenticator';
+        case 'totp': return (item.data as TotpItem).issuer ?? t('mobileAuthenticator');
         case 'passkey': return (item.data as PasskeyItem).rpId;
         case 'note': return (item.data as NoteItem).text.split('\n')[0];
         default: return '';
@@ -274,7 +268,7 @@ function CopyRow({
             <button
                 type="button"
                 className="vw-row-tap"
-                aria-label={`Copy ${label}`}
+                aria-label={t('mobileCopyField', { label })}
                 onClick={() => onCopy(value, label)}
             >
                 <span className="vw-row-text">
@@ -289,7 +283,7 @@ function CopyRow({
                 <button
                     type="button"
                     className="vw-row-eye"
-                    aria-label={revealed ? `Hide ${label}` : `Show ${label}`}
+                    aria-label={t(revealed ? 'mobileHideField' : 'mobileShowField', { label })}
                     onClick={e => { e.stopPropagation(); setRevealed(r => !r); }}
                 >
                     {revealed ? <EyeOff size={20} /> : <Eye size={20} />}
@@ -338,11 +332,11 @@ function TotpRow({
             <button
                 type="button"
                 className="vw-row-tap"
-                aria-label="Copy one-time code"
-                onClick={() => onCopy(code, 'One-time code')}
+                aria-label={t('mobileCopyField', { label: t('mobileOneTimeCode') })}
+                onClick={() => onCopy(code, t('mobileOneTimeCode'))}
             >
                 <span className="vw-row-text">
-                    <span className="vw-row-label">One-time code · {remaining}s</span>
+                    <span className="vw-row-label">{t('mobileOneTimeCode')} · {remaining}s</span>
                     <span className="vw-row-value vw-totp">{code}</span>
                 </span>
                 <Copy size={20} className="vw-row-icon" aria-hidden="true" />
@@ -364,31 +358,31 @@ function ItemDetail({
 
     if (item.itemType === 'login') {
         const login = item.data as LoginItem;
-        rows.push(<CopyRow key="url" label="Site" value={login.url} onCopy={onCopy} />);
-        rows.push(<CopyRow key="email" label="Email" value={login.email ?? ''} onCopy={onCopy} />);
-        rows.push(<CopyRow key="user" label="Username" value={login.username} onCopy={onCopy} />);
-        rows.push(<CopyRow key="pw" label="Password" value={login.password} secret onCopy={onCopy} />);
+        rows.push(<CopyRow key="url" label={t('mobileFieldSite')} value={login.url} onCopy={onCopy} />);
+        rows.push(<CopyRow key="email" label={t('mobileFieldEmail')} value={login.email ?? ''} onCopy={onCopy} />);
+        rows.push(<CopyRow key="user" label={t('mobileFieldUsername')} value={login.username} onCopy={onCopy} />);
+        rows.push(<CopyRow key="pw" label={t('mobileFieldPassword')} value={login.password} secret onCopy={onCopy} />);
         const totp = readTotp(login.totpSecret);
         if (totp) rows.push(<TotpRow key="totp" secretValue={totp.secret} options={totp} onCopy={onCopy} />);
-        rows.push(<CopyRow key="notes" label="Notes" value={login.notes ?? ''} onCopy={onCopy} />);
+        rows.push(<CopyRow key="notes" label={t('mobileFieldNotes')} value={login.notes ?? ''} onCopy={onCopy} />);
     } else if (item.itemType === 'note') {
-        rows.push(<CopyRow key="text" label="Note" value={(item.data as NoteItem).text} onCopy={onCopy} />);
+        rows.push(<CopyRow key="text" label={t('mobileFieldNote')} value={(item.data as NoteItem).text} onCopy={onCopy} />);
     } else if (item.itemType === 'card') {
         const card = item.data as CardItem;
-        rows.push(<CopyRow key="holder" label="Cardholder" value={card.holderName} onCopy={onCopy} />);
-        rows.push(<CopyRow key="num" label="Number" value={card.cardNumber} secret onCopy={onCopy} />);
-        rows.push(<CopyRow key="exp" label="Expires" value={`${card.expiryMonth}/${card.expiryYear}`} onCopy={onCopy} />);
-        rows.push(<CopyRow key="cvv" label="CVV" value={card.cvv} secret onCopy={onCopy} />);
-        rows.push(<CopyRow key="notes" label="Notes" value={card.notes ?? ''} onCopy={onCopy} />);
+        rows.push(<CopyRow key="holder" label={t('mobileFieldHolder')} value={card.holderName} onCopy={onCopy} />);
+        rows.push(<CopyRow key="num" label={t('mobileFieldNumber')} value={card.cardNumber} secret onCopy={onCopy} />);
+        rows.push(<CopyRow key="exp" label={t('mobileFieldExpires')} value={`${card.expiryMonth}/${card.expiryYear}`} onCopy={onCopy} />);
+        rows.push(<CopyRow key="cvv" label={t('mobileFieldCvv')} value={card.cvv} secret onCopy={onCopy} />);
+        rows.push(<CopyRow key="notes" label={t('mobileFieldNotes')} value={card.notes ?? ''} onCopy={onCopy} />);
     } else if (item.itemType === 'address') {
         const address = item.data as AddressItem;
-        rows.push(<CopyRow key="name" label="Name" value={address.fullName} onCopy={onCopy} />);
-        rows.push(<CopyRow key="street" label="Street" value={address.street} onCopy={onCopy} />);
-        rows.push(<CopyRow key="city" label="City" value={address.city} onCopy={onCopy} />);
-        rows.push(<CopyRow key="state" label="Region" value={address.state} onCopy={onCopy} />);
-        rows.push(<CopyRow key="zip" label="Postal code" value={address.zipCode} onCopy={onCopy} />);
-        rows.push(<CopyRow key="country" label="Country" value={address.country} onCopy={onCopy} />);
-        rows.push(<CopyRow key="phone" label="Phone" value={address.phone ?? ''} onCopy={onCopy} />);
+        rows.push(<CopyRow key="name" label={t('mobileFieldName')} value={address.fullName} onCopy={onCopy} />);
+        rows.push(<CopyRow key="street" label={t('mobileFieldStreet')} value={address.street} onCopy={onCopy} />);
+        rows.push(<CopyRow key="city" label={t('mobileFieldCity')} value={address.city} onCopy={onCopy} />);
+        rows.push(<CopyRow key="state" label={t('mobileFieldRegion')} value={address.state} onCopy={onCopy} />);
+        rows.push(<CopyRow key="zip" label={t('mobileFieldPostal')} value={address.zipCode} onCopy={onCopy} />);
+        rows.push(<CopyRow key="country" label={t('mobileFieldCountry')} value={address.country} onCopy={onCopy} />);
+        rows.push(<CopyRow key="phone" label={t('mobileFieldPhone')} value={address.phone ?? ''} onCopy={onCopy} />);
     } else if (item.itemType === 'totp') {
         const totp = item.data as TotpItem;
         rows.push(
@@ -399,15 +393,14 @@ function ItemDetail({
                 onCopy={onCopy}
             />,
         );
-        rows.push(<CopyRow key="issuer" label="Issuer" value={totp.issuer ?? ''} onCopy={onCopy} />);
+        rows.push(<CopyRow key="issuer" label={t('mobileFieldIssuer')} value={totp.issuer ?? ''} onCopy={onCopy} />);
     } else if (item.itemType === 'passkey') {
         const passkey = item.data as PasskeyItem;
-        rows.push(<CopyRow key="rp" label="Site" value={passkey.rpId} onCopy={onCopy} />);
-        rows.push(<CopyRow key="user" label="Account" value={passkey.userName ?? passkey.userDisplayName ?? ''} onCopy={onCopy} />);
+        rows.push(<CopyRow key="rp" label={t('mobileFieldSite')} value={passkey.rpId} onCopy={onCopy} />);
+        rows.push(<CopyRow key="user" label={t('mobileAccount')} value={passkey.userName ?? passkey.userDisplayName ?? ''} onCopy={onCopy} />);
         rows.push(
             <p key="note" className="vw-detail vw-inline-note">
-                Passkeys can only be used by the browser extension. iOS keeps WebAuthn for
-                the system authenticator, so this one cannot sign in from the phone.
+                {t('mobilePasskeyNote')}
             </p>,
         );
     }
@@ -415,7 +408,7 @@ function ItemDetail({
     return (
         <div className="vw-detail-view">
             <header className="vw-detail-header">
-                <button type="button" onClick={onBack} aria-label="Back to the list">
+                <button type="button" onClick={onBack} aria-label={t('mobileBack')}>
                     <ChevronLeft size={22} />
                 </button>
                 <div>
@@ -503,7 +496,7 @@ export default function App() {
     );
 
     if (!account) {
-        return <div className="vw-gate"><p>Connecting…</p></div>;
+        return <div className="vw-gate"><p>{t('mobileConnecting')}</p></div>;
     }
 
     if (!vault) {
@@ -538,12 +531,12 @@ export default function App() {
                         inputMode="search"
                         autoCapitalize="none"
                         autoCorrect="off"
-                        placeholder={`Search ${vault.items.length} items`}
+                        placeholder={t('mobileSearch', { n: String(vault.items.length) })}
                         value={query}
                         onChange={e => setQuery(e.target.value)}
                     />
                 </div>
-                <button type="button" onClick={lock} aria-label="Lock the vault">
+                <button type="button" onClick={lock} aria-label={t('mobileLock')}>
                     <Lock size={20} />
                 </button>
             </header>
@@ -551,14 +544,7 @@ export default function App() {
             {vault.unreadable.length > 0 && (
                 <p className="vw-error vw-inline-note" role="alert">
                     <ShieldAlert size={14} />
-                    <span>
-                        {vault.unreadable.length} item{vault.unreadable.length === 1 ? '' : 's'} on
-                        the server {vault.unreadable.length === 1 ? 'is' : 'are'} sealed to a key
-                        this vault does not have, so {vault.unreadable.length === 1 ? 'it is' : 'they are'}
-                        {' '}not shown. Usually left behind by a key rotation, in which case
-                        {' '}{vault.unreadable.length === 1 ? 'it can' : 'they can'} never be opened
-                        again and should be deleted from the server.
-                    </span>
+                    <span>{t('mobileUnreadable', { n: String(vault.unreadable.length) })}</span>
                 </p>
             )}
 
@@ -581,8 +567,8 @@ export default function App() {
             {visible.length === 0 && (
                 <p className="vw-empty">
                     {vault.items.length === 0
-                        ? 'This vault has no items yet.'
-                        : `Nothing matches “${query}”.`}
+                        ? t('mobileEmpty')
+                        : t('mobileNoMatch', { query })}
                 </p>
             )}
 

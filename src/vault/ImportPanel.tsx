@@ -14,7 +14,7 @@ const IMPORT_BATCH = 50;
 
 /** Everything but what is saved already with nothing to add. */
 const worthwhile = (candidates: ImportCandidate[]): Set<number> =>
-    new Set(candidates.map((c, i) => (c.duplicateOfId && !c.fills ? -1 : i)).filter(i => i >= 0));
+    new Set(candidates.map((c, i) => (c.repeated || (c.duplicateOfId && !c.fills) ? -1 : i)).filter(i => i >= 0));
 
 /**
  * Import from another password manager.
@@ -87,11 +87,14 @@ export function ImportPanel({ existingItems, onImported }: {
         let saved = 0;
         let failure = '';
         const added = chosen.filter(candidate => !candidate.fills);
+        const currentById = new Map(existingItems.map(existing => [existing.id, existing]));
         for (const { duplicateOfId, fills } of chosen) {
-            const item = fills && existingItems.find(existing => existing.id === duplicateOfId);
-            if (!item) continue;
-            const reply = await send('UPDATE_ITEM', { id: item.id, data: { ...item.data, ...fills }, metadata: item.metadata });
+            const item = fills && duplicateOfId ? currentById.get(duplicateOfId) : undefined;
+            if (!item || !fills) continue;
+            const mergedData = { ...item.data, ...fills };
+            const reply = await send('UPDATE_ITEM', { id: item.id, data: mergedData, metadata: item.metadata });
             if (!reply.success) { failure = reply.error ?? t('importFailed'); break; }
+            currentById.set(item.id, { ...item, data: mergedData });
             saved += 1;
             setProgress({ done: saved, total: chosen.length });
         }
@@ -154,7 +157,7 @@ export function ImportPanel({ existingItems, onImported }: {
                 type="file"
                 accept=".zip,.json,.csv,.tsv,.txt"
                 onChange={(e) => { const f = e.target.files?.[0]; if (f) void handleFile(f); }}
-                className="block w-full text-xs text-t-dim file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-medium file:bg-t-accent-fill file:text-t-on-accent hover:file:bg-[#C69431] file:cursor-pointer"
+                className="block w-full text-xs text-t-dim file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-medium file:bg-t-accent-fill file:text-t-on-accent hover:file:brightness-105 file:cursor-pointer"
             />
 
             <button
@@ -229,9 +232,9 @@ export function ImportPanel({ existingItems, onImported }: {
                                     <span className="block text-t-ink truncate">{candidate.metadata.label}</span>
                                     <span className="block text-t-dim truncate">{describe(candidate)}</span>
                                 </span>
-                                {candidate.duplicateOfId && (
+                                {(candidate.duplicateOfId || candidate.repeated) && (
                                     <span className="flex-shrink-0 text-[12px] text-t-warning border border-t-line rounded-full px-2 py-0.5">
-                                        {t(candidate.fills ? 'importCompletes' : 'alreadySaved')}
+                                        {t(candidate.repeated ? 'importRepeated' : candidate.fills ? 'importCompletes' : 'alreadySaved')}
                                     </span>
                                 )}
                             </label>

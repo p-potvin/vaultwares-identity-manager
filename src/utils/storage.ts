@@ -71,24 +71,23 @@ export function deleteEncryptedItem(id: string): Promise<void> {
 
 export async function getSettings(): Promise<VaultSettings> {
     const result = await localStore.get(SETTINGS_KEY);
-    const stored = result[SETTINGS_KEY] as Partial<VaultSettings> | undefined;
+    const stored = result[SETTINGS_KEY] as (Partial<VaultSettings> & { migratedRetiredSyncUrl?: boolean }) | undefined;
     // Merged rather than returned as-is: a settings blob written by an older
     // version has no key for a newly added setting, and a missing boolean would
     // read as `false` and silently disable the feature it gates.
     const settings = { ...DEFAULT_SETTINGS, ...(stored ?? {}) };
 
-    // A stored value beats the default, which is right for a setting the user
-    // chose and wrong for one they never touched. Nothing listens on
-    // 127.0.0.1:9444 on a workstation, so an install carrying the old default
-    // would silently fail to sync and read as "vault-warden is down".
-    if (RETIRED_SYNC_URLS.includes(settings.syncServerUrl)) {
+    // Migrate the old loopback default once for pre-greencloud stored blobs,
+    // without clobbering a loopback URL that a self-hosted user saves later.
+    if (stored && !stored.migratedRetiredSyncUrl && RETIRED_SYNC_URLS.includes(settings.syncServerUrl)) {
         settings.syncServerUrl = DEFAULT_SETTINGS.syncServerUrl;
+        await localStore.set({ [SETTINGS_KEY]: { ...settings, migratedRetiredSyncUrl: true } });
     }
     return settings;
 }
 
 export async function saveSettings(settings: VaultSettings): Promise<void> {
-    await localStore.set({ [SETTINGS_KEY]: settings });
+    await localStore.set({ [SETTINGS_KEY]: { ...settings, migratedRetiredSyncUrl: true } });
 }
 
 export async function getSyncCursor(): Promise<string | null> {

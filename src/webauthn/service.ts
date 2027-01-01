@@ -44,7 +44,7 @@ export interface VaultAccess {
     /** Passkeys that could belong to this relying party, the one used last first. */
     listPasskeys: (rpId: string) => Promise<PasskeyRecord[]>;
     /** The same question of a locked vault, answered from the names kept in the clear. */
-    mayHavePasskey: (rpId: string, exact: boolean) => Promise<boolean>;
+    mayHavePasskey: (rpId: string, exact: boolean, origin?: string) => Promise<boolean>;
     createItem: (
         itemType: 'passkey',
         data: PasskeyItem,
@@ -89,13 +89,18 @@ function toStoredCredential(record: PasskeyRecord): StoredCredential {
 async function usableCredentials(
     vault: VaultAccess,
     rpId: string,
+    origin: string,
     allowed: SerializedDescriptor[] = [],
 ): Promise<PasskeyRecord[]> {
     const target = rpId.toLowerCase();
     const allowedIds = new Set(allowed.map(descriptor => canonicalId(descriptor.id)));
     return (await vault.listPasskeys(rpId)).filter(({ passkey }) => {
         if (!passkey.privateKey || passkey.createdByAuthenticator === false) return false;
-        if (allowedIds.size > 0) return allowedIds.has(canonicalId(passkey.credentialId)) && isRelatedRpId(target, passkey.rpId);
+        if (allowedIds.size > 0) {
+            return allowedIds.has(canonicalId(passkey.credentialId))
+                && isRelatedRpId(target, passkey.rpId)
+                && isRpIdAllowed(passkey.rpId, origin);
+        }
         return passkey.rpId.toLowerCase() === target;
     });
 }
@@ -158,13 +163,15 @@ export async function prepareCeremony(
     // A locked vault cannot decrypt items, so the account list is empty until
     // the user unlocks; the bridge re-prepares afterwards.
     const matching = unlocked
-        ? await usableCredentials(vault, rpId, (options as SerializedRequestOptions).allowCredentials)
+        ? await usableCredentials(vault, rpId, origin, (options as SerializedRequestOptions).allowCredentials)
         : [];
 
     return {
         enabled: passkeysEnabled,
         locked: !unlocked,
-        hasPasskey: unlocked ? matching.length > 0 : await vault.mayHavePasskey(rpId, !(options as SerializedRequestOptions).allowCredentials?.length),
+        hasPasskey: unlocked
+            ? matching.length > 0
+            : await vault.mayHavePasskey(rpId, !(options as SerializedRequestOptions).allowCredentials?.length, origin),
         summary: {
             rpId,
             rpName: matching[0]?.passkey.rpName || rpId,
@@ -204,7 +211,7 @@ export async function performCreate(
     // excludeCredentials exists so a site can stop a second credential being
     // registered for an account that already has one.
     const excluded = options.excludeCredentials ?? [];
-    if (excluded.length > 0 && (await usableCredentials(vault, rpId, excluded)).length > 0) {
+    if (excluded.length > 0 && (await usableCredentials(vault, rpId, origin, excluded)).length > 0) {
         throw new WebAuthnError(
             'InvalidStateError',
             'A passkey for this account already exists in the vault.',
@@ -267,7 +274,7 @@ export async function performGet(
         throw new WebAuthnError('NotAllowedError', 'The vault is locked.');
     }
 
-    const records = await usableCredentials(vault, rpId, options.allowCredentials);
+    const records = await usableCredentials(vault, rpId, origin, options.allowCredentials);
     const record = chosenCredentialId
         ? records.find(r => canonicalId(r.passkey.credentialId) === canonicalId(chosenCredentialId))
         : records[0];

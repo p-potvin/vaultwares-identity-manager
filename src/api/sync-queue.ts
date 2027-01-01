@@ -10,7 +10,7 @@ import { fromBase64 } from '../crypto/pqc';
 const QUEUE_KEY = 'vw_sync_queue';
 const LAST_SYNC_KEY = 'vw_last_sync_at';
 /** The signing key every stored item has already been checked against. */
-const VERIFIED_KEY = 'vw_items_verified_for';
+export const VERIFIED_KEY = 'vw_items_verified_for';
 
 /**
  * What still has to reach the server.
@@ -53,15 +53,20 @@ export async function clearQueue(): Promise<void> {
     await mutateQueue(() => []);
 }
 
-function enqueue(operation: QueueEntry['operation'], itemId: string): Promise<void> {
-    const entry: QueueEntry = { id: crypto.randomUUID(), operation, itemId, createdAt: new Date().toISOString() };
+function enqueue(operation: QueueEntry['operation'], itemId: string, notBefore = 0): Promise<void> {
+    const entry: QueueEntry = { id: crypto.randomUUID(), operation, itemId, createdAt: new Date(Math.max(Date.now(), notBefore)).toISOString() };
     // The latest thing done to an item is the one that counts.
     return mutateQueue(queue => [...queue.filter(q => q.itemId !== itemId), entry]);
 }
 
 export const enqueueCreate = (item: EncryptedVaultItem): Promise<void> => enqueue('create', item.id);
 export const enqueueUpdate = (item: EncryptedVaultItem): Promise<void> => enqueue('update', item.id);
-export const enqueueDelete = (itemId: string): Promise<void> => enqueue('delete', itemId);
+/**
+ * `lastEdit` is the item's `updatedAt` as it was on screen. Another device's
+ * clock may run ahead of this one, and deleting what you can see has to count
+ * as later than the edit you are looking at.
+ */
+export const enqueueDelete = (itemId: string, lastEdit?: string): Promise<void> => enqueue('delete', itemId, time(lastEdit) + 1);
 
 /** A deletion on its way to the server: an id and a time, no envelope. */
 export interface SyncTombstone {
@@ -151,7 +156,7 @@ async function syncOnce(): Promise<SyncResult> {
         // before reading means the read already reflects them.
         const tombstones: SyncTombstone[] = queueAtStart
             .filter(q => q.operation === 'delete')
-            .map(q => ({ id: q.itemId, envelope: null, deletedAt: new Date().toISOString() }));
+            .map(q => ({ id: q.itemId, envelope: null, deletedAt: q.createdAt || new Date().toISOString() }));
         for (const batch of chunkEntries(tombstones)) await pushChanges(batch, null);
 
         const localBefore = [...await getEncryptedItems(), ...await getEncryptedIdentities()];
@@ -184,8 +189,8 @@ async function syncOnce(): Promise<SyncResult> {
          */
         let accepted = 0;
         let foreign = 0;
-        const deletedHere = new Set(
-            [...queueAtStart, ...await getQueue()].filter(q => q.operation === 'delete').map(q => q.itemId),
+        const deletedHere = new Map(
+            [...queueAtStart, ...await getQueue()].filter(q => q.operation === 'delete').map(q => [q.itemId, time(q.createdAt)]),
         );
         const incoming: EncryptedVaultItem[] = [];
         for (const item of remote.values()) {
@@ -208,7 +213,8 @@ async function syncOnce(): Promise<SyncResult> {
                     }
                     continue;
                 }
-                if (!belongs(item) || deletedHere.has(item.id)) continue;
+                // Deleted here, unless another device edited it after that.
+                if (!belongs(item) || (deletedHere.get(item.id) ?? -1) >= time(item.envelope.updatedAt)) continue;
                 // Known at the start and gone now: deleted here while we waited.
                 if (!mine && localById.has(item.id)) continue;
                 if (mine && time(mine.envelope.updatedAt) >= time(item.envelope.updatedAt)) continue;
